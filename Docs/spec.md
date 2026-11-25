@@ -62,7 +62,7 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 | Backend access from Unreal | Own `ADBackend` module on `FHttpModule` + `Json` (no official Supabase Unreal SDK) | Small surface: auth, REST, storage, functions |
 | Schema | JSON Schema file `Schema/character.schema.json` (source of truth) + shared fixtures | Used by C++ tests and the TypeScript edge function |
 | Version control | Git + Git LFS (lockable `.uasset` / `.umap`) | Binary assets can't be merged; locking prevents conflicts |
-| AI tooling | Claude Code + **Unreal MCP** plugin (Epic, plugin name `ModelContextProtocol`, Experimental in 5.8; MCP server in the editor), Meshy plugin. Not needed: `MCPClientToolset` (the reverse direction) | Editor automation, asset import |
+| AI tooling | Claude Code + **Unreal MCP** plugin (Epic, plugin name `ModelContextProtocol`, Experimental in 5.8; MCP server in the editor) + **`EditorToolset`** (Epic, editor-only, Experimental; provides the MCP tools for PIE, viewport screenshots, actors, assets and scripted tool calls, D27), Meshy plugin. Not needed: `MCPClientToolset` (the reverse direction) | Editor automation, asset import |
 | Crash reporting | Sentry (EU region) Unreal SDK or BugSplat, decided in M4 | Crash dumps from testers |
 | Distribution | itch.io / Steam Playtest for closed beta, Steam for release (M5) | |
 
@@ -206,6 +206,10 @@ public:
 ```
 
 Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`).
+- The rig is the possessed pawn of `ACreatorGameMode` and orbits the actor tagged `CreatorSubject`. Preset framing is stored as fractions of the subject's height (focus height, framed height, elevation), so it follows the height slider (call `RefreshSubjectFrame()` after body changes). Presets keep the current yaw and blend in 0.35 s (ease in/out, distance blended logarithmically); any user input cancels a blend. The camera math is a pure namespace (`CreatorOrbit`) with unit tests.
+- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB drag orbit, RMB/MMB drag pan, wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds.
+- The rig ticks only while a preset blend runs; everything else is event-driven.
+- Until the base body exists, `ACreatorPlaceholderMannequin` (175 cm, engine basic shapes) is the subject.
 
 ### 5.2 Base body and body shape (FR-020, FR-021, FR-030)
 - **Base body** = MakeHuman base mesh exported from Blender with MPFB2, using MPFB2's game-engine rig [verify in M0: bone naming vs. UE retargeting], plus an **own anime head** joined at a neck seam (same skin material, matched normals at the seam).
@@ -356,7 +360,7 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 - Memory stable after 100 item swaps (NFR-006): checked by an automation test.
 
 ### 7.6 Measuring
-- In-game stats overlay (`-debugstats` or dev menu): fps, `stat unit` values, character stats.
+- In-game stats overlay (`ACreatorHUD`; `-debugstats`, F3 or `ad.StatsOverlay 1`): fps, `stat unit` values (frame, game, draw, RHI, GPU ms, same smoothing as `stat unit`), resolution, quality level, and character stats (`FCharacterStats` in `ADCharacter`: LOD0 triangles, sections, bones, texture memory) against the §7.3 budgets (`CharacterBudget` constants, shown red when exceeded). Draw calls are not counted by the overlay; sections approximate base-pass draws without outlines.
 - `L_PerfTest` map + `Scripts/perf.ps1`: runs a scripted sequence (load, 100 swaps, slider sweeps), records with CSV profiler, fails if budgets are exceeded. Run before every milestone exit.
 - Unreal Insights for deeper analysis.
 
@@ -674,7 +678,7 @@ Run on save and in CI (`-run=DataValidation`). Fail when:
 
 ### 11.2 AI tooling
 - **Claude Code** in the repo root (reads `CLAUDE.md` automatically).
-- **Unreal MCP** (Epic plugin, enabled in the project; server auto-starts with the editor on port 8100 via `Config/DefaultEditorPerProjectUserSettings.ini`; `.mcp.json` is committed in the repo root; the editor must be running for agents to use it) for editor actions: inspecting assets, setting properties, placing actors, running Python, taking screenshots.
+- **Unreal MCP** (Epic plugin `ModelContextProtocol` + `EditorToolset` for the editor tools, both enabled in the project; server auto-starts with the editor on port 8100 via `Config/DefaultEditorPerProjectUserSettings.ini`; `.mcp.json` is committed in the repo root; the editor must be running for agents to use it) for editor actions: inspecting assets, setting properties, placing actors, running Python, taking screenshots.
 - **Meshy plugin** for importing generated models into the editor.
 - Preferred order for agents: C++ → Python editor scripts → MCP editor actions → manual Blueprint editing (CLAUDE.md §6).
 
@@ -794,3 +798,4 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D24 | 2026-11-25 | Share codes: 8 random Crockford base32 chars, server-generated with collision retry | Short, readable, no dependency on the UUID layout |
 | D25 | 2026-11-25 | Engine **UE 5.8** (instead of 5.7). Performance reference until M4 is the RTX 5080 dev machine; target hardware is tested before the closed beta, budgets (§7.3) are tracked from M0 | 5.8 is the current launcher version; only the dev machine is available now |
 | D26 | 2026-11-25 | M0 uses MakeHuman's own head as placeholder; a VRoid character is only a separate look test | Joining an anime head at a neck seam is art work, not needed to answer the M0 questions |
+| D27 | 2026-11-25 | Enable Epic's `EditorToolset` plugin (editor-only, Experimental) | Without it the MCP server only offers Skills and Fab tools; PIE, viewport screenshots and actor tools are needed to verify editor work (CLAUDE.md §6) |
