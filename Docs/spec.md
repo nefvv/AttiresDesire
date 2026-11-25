@@ -51,8 +51,8 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 | Area | Choice | Why |
 |---|---|---|
 | Engine | Unreal Engine 5.8 (launcher build) | Visual quality, native performance, Mutable for character customization |
-| Character customization | **Mutable** (Customizable Objects plugin, Epic) | Built for character creators: mesh/texture merging, body-hiding under clothes, parameters [verify in M0: plugin status, morph and reshape behavior] |
-| Fallback | Skeletal mesh merge + Leader Pose + morph targets | If Mutable doesn't meet the latency/quality bar |
+| Character customization | **Mutable** (Customizable Objects plugin, Epic; 1.8.0 Beta in UE 5.8) | Built for character creators: mesh/texture merging, body-hiding under clothes, parameters. Verified in M0 (D18): item swaps ~35 ms, real-time morph targets, Remove Mesh body hiding |
+| Fallback | Leader Pose (one component per item) + morph targets | Kept as a code path (`ECharacterAssemblyBackend::LeaderPose`). `FSkeletalMeshMerge` drops morph targets, so a merged-mesh fallback can't follow the sliders |
 | Language | C++ (core), Blueprints (UI layout, glue), Python editor scripts (asset automation) | Agents work best with text code; Python editor scripting automates asset setup |
 | UI | CommonUI + UMG (C++ base widgets, Blueprint layouts) | Mouse/keyboard and gamepad from the start |
 | Toon look | Custom toon material functions + post-process (outline), no engine shading-model changes | Keeps vanilla engine [approach chosen in M0, §6] |
@@ -205,6 +205,8 @@ public:
 };
 ```
 
+**M0 state (D18):** `UCharacterAssembler` exists with the item part of this API only: `Initialize(Body, Backend, CharacterObject, Items)`, `SetItem(Slot, ItemId, OnDone)` (async, reports the swap latency), `GetItem`, `GetMeshComponents`, `OnMeshChanged` (a new mesh clears morph weights; the owner re-applies the body sliders). Backends: `Mutable` (default; in the editor the CO is compiled on first use per session, < 1 s, swaps requested meanwhile are queued) and `LeaderPose` (fallback; followers also take the body's `SetMorphTarget` weights through the leader pose). `Load`/`Apply` with `FCharacterData`, `Preload`, `SetPose` come in M1. `ACreatorCharacter` owns it in play; console `ad.Item`, `ad.Assembler mutable|leaderpose`, `ad.ItemBench [swaps]`.
+
 Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`). Region focus (FR-010) reuses the same animated transition with a framing taken from `DT_BodyRegions` (§8.2a).
 - The rig is the possessed pawn of `ACreatorGameMode` and orbits the actor tagged `CreatorSubject`. Preset framing is stored as fractions of the subject's height (focus height, framed height, elevation), so it follows the height slider (call `RefreshSubjectFrame()` after body changes). Presets keep the current yaw and blend in 0.35 s (ease in/out, distance blended logarithmically); any user input cancels a blend. The camera math is a pure namespace (`CreatorOrbit`) with unit tests.
 - Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds; the camera stays at least 15 cm above the floor (no view from below, also for content safety, FR-125).
@@ -227,11 +229,12 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
   - **Bone naming vs. UE retargeting (resolved, M0):** UE4-mannequin style names (`pelvis`, `spine_01..03`, `neck_01`, `head`, `clavicle_l`, `upperarm_l`, `lowerarm_l`, `hand_l`, finger `_01.._03`, `thigh_l`, `calf_l`, `foot_l`, `ball_l`), root bone `Root` (UE uses `root`). Differences to UE5 Manny: 3 instead of 5 spine bones, 1 instead of 2 neck bones, no twist, IK or metacarpal bones. Retargeting UE4/UE5 mannequin animation works with an IK Retargeter (chains map by name; spine chain 3↔5), not with a shared skeleton.
   - Height as a morph target (first M0 version) moved vertices but not bones, so animated joints would pivot at the neutral positions; replaced by the bone-scale slider above (D31).
 - **Proportions** (height, head size, limb length) can be done with targets or bone scaling; choose per slider in M0 based on how clothing follows.
-- **Clothing follows the body** with one of two approaches, decided in M0 [verify in M0]:
-  1. Mutable mesh reshape / morph features that fit clothing to the morphed body, or
-  2. every clothing item carries the same morph targets as the body (transferred from the body in Blender, fixed by hand).
-- **Body hiding**: body regions under clothing are removed (Mutable remove-mesh / layout blocks, or masked sections in the fallback) to prevent skin poking through and to save GPU time. Each item lists `HidesBodyRegions`.
-- Slider ranges are limited to what all catalog items can follow. `L_ClippingCheck` (editor utility) renders every item at each slider's 0 and 1 and saves screenshots.
+- **Clothing follows the body (decided in M0, D17): every item carries the body slider morph targets** of the same names (`weight_min/_max`, `chest_min/_max`, ...) and is skinned to the body skeleton, so bone-scale sliders (height) and animation follow through the skin weights. Mutable merges the morphs by name into **real-time morph targets** of the generated mesh (`bEnableRealTimeMorphTargets` on CO_Character, all morphs of every mesh node), so slider drags stay morph weight changes with no rebuild (§5.3).
+  - Items carry only the morphs that move them (Unreal drops morphs without deltas; e.g. hair has no `chest_*`). The import script checks that every body morph that moves the item by >= 0.01 cm exists.
+  - M0 placeholders get their morphs automatically: an item is an offset shell of body faces, each shape key re-offset along that key's normals (`Scripts/Blender/build_placeholder_items.py`). Real items need the same transfer in Blender (e.g. Surface Deform / data transfer from each body key, fixed by hand); the item import pipeline gets this step in M1.
+  - Not chosen: Mutable mesh reshape (approach 1). It needs a Mutable rebuild per slider change, so a slider drag can't be same-frame (§5.3), and the body morphs would have to become build-time Mutable morphs too.
+- **Body hiding (M0):** each body region is a mesh `BodyA/Regions/SK_BodyA_Hide_<region>` with the body's skin faces under the region at the body's exact vertex positions (Mutable's Remove Mesh matches vertices by position, tolerance 1e-5 x the region's size). Body sections in `HideableBodySlots` (skin) get the tag `AD_BodyHideable`; each item with `HidesBodyRegions` gets a Remove Mesh modifier per region on that tag. Underwear and eyes are separate sections and never hidden (FR-125). Region `torso` (574 skin faces, eroded one face ring inside the top) removes 1,010 of the body's 25,440 skin triangles under `top_tank_01`. Only LOD0 matches exactly (the reduced LOD1 has moved vertices, so fewer faces are removed there). The leader-pose fallback hides nothing.
+- Slider ranges are limited to what all catalog items can follow. Clipping check (M0): the render test `AttiresDesire.Render.Creator` renders the outfit at every slider extreme and combination (10 poses x 4 views, both backends) into `Saved/Screenshots/ClippingCheck/` for review; a per-item `L_ClippingCheck` utility comes with the item pipeline (M1).
 
 ### 5.3 Change → action table (FR-003)
 
@@ -240,11 +243,23 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
 | Color (skin, hair, iris, item region) | Set material parameter on the generated material instance | same frame |
 | Body / face slider | Set morph target weights directly while dragging; commit to Mutable (if needed) when released [verify in M0] | same frame while dragging, ≤ 150 ms on release |
 | Make-up / face detail | Update decal layer parameters (mask texture, color, opacity) | ≤ 1 frame (parameters) / ≤ 100 ms (layer change) |
-| Item swap (loaded) | Change Mutable parameter → async rebuild | ≤ 250 ms |
-| Item swap (not loaded) | Async load (`FStreamableManager`) + rebuild, spinner on tile | ≤ 500 ms on SSD |
+| Item swap (loaded) | Change Mutable parameter → async rebuild | ≤ 250 ms (M0: avg 34 ms, p95 51 ms) |
+| Item swap (not loaded) | Async load (`FStreamableManager`) + rebuild, spinner on tile | ≤ 500 ms on SSD (M0: ≤ 46 ms) |
 | Base body change (M5) | Full rebuild | ≤ 2 s |
 
 Mutable rebuilds run asynchronously; the previous result stays visible until the new one is ready, so the UI never freezes.
+
+M0 measurement (D18; render test `AttiresDesire.Render.Creator`, RTX 5080 dev machine, editor build, real RHI, 40 swaps per backend, body + hair + top, wall time from request until the new mesh is set):
+
+| | Mutable | Leader pose (fallback) |
+|---|---|---|
+| Hair swap (loaded) | avg 33.8, p95 51.2 ms | avg 0.1, p95 0.2 ms |
+| Top on (loaded) / off | avg 34.3, p95 41.2 / avg 28.8 ms | avg 0.2 / 0.0 ms |
+| First use of an item (cold) | 30-46 ms | 0.2-36 ms (async load) |
+| Slider drag | morph weights, same frame (no rebuild) | morph weights, same frame |
+| Character (hair + top), LOD0 | 32,574 triangles, 5 sections, 1 component | 33,584 triangles (no body hiding), 5 sections, 3 components |
+
+Mutable swaps take 2-3 frames. With real-time morph targets the body sliders don't touch Mutable at all, so the "commit to Mutable on release" step is not needed.
 
 ### 5.4 Item catalog (NFR-061)
 
@@ -259,7 +274,7 @@ public:
                                                               // Lipstick, Blush, Eyeshadow, Eyeliner, FaceDetail, Pose
     UPROPERTY(EditDefaultsOnly) EAccessorySlot AccessorySlot; // for accessories
     UPROPERTY(EditDefaultsOnly) TArray<FName> CompatibleBases;// FR-031
-    UPROPERTY(EditDefaultsOnly) TSoftObjectPtr<UObject> MutableOption; // or mesh for fallback path
+    UPROPERTY(EditDefaultsOnly) TSoftObjectPtr<USkeletalMesh> Mesh;    // skinned to the base skeleton, with the body slider morphs (§5.2)
     UPROPERTY(EditDefaultsOnly) TSoftObjectPtr<UTexture2D> Thumbnail;
     UPROPERTY(EditDefaultsOnly) TArray<FColorRegion> ColorRegions;     // name + default color (1–3)
     UPROPERTY(EditDefaultsOnly) TArray<FName> HidesBodyRegions;
@@ -270,6 +285,8 @@ public:
 };
 ```
 
+- **Mutable mapping:** `CO_Character` is generated from all item definitions by `UCharacterObjectBuilder` (ADEditor, `Scripts/Editor/build_character_object.py`, D32): slot -> object group (parameter name = slot in lower camel case, as in CharacterData, e.g. `hair`, `fullBody`), `ItemId` -> option. A slot with a default item is "one", otherwise "one or none" (empty option `None`). Adding or changing an item = import + rerun the build script; no hand-edited graph.
+- M0 implements `UItemDefinition` (ADCharacter) with the fields above plus `FAssetLicense` and `FColorRegion`; the license validator checks item records too. `ACreatorCharacter::Items` stands in for the catalog until M1.
 - Items are discovered through the **Asset Manager** (primary asset type `Item`).
 - Each slot has one **fallback item** (catalog config) used for retired-without-replacement or unknown IDs (§4.1a). Slots that may be empty (`null` in the JSON) fall back to empty.
 - `ADEditor` exports `ItemCatalog.json` (IDs, slots, bases, color region counts, retired map) with every build. The same file is uploaded to the backend for server-side validation (§9.3) and used to generate the **Credits** screen (FR-134).
@@ -371,6 +388,7 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 
 ### 7.6 Measuring
 - In-game stats overlay (`ACreatorHUD`; `-debugstats`, F3 or `ad.StatsOverlay 1`): fps, `stat unit` values (frame, game, draw, RHI, GPU ms, same smoothing as `stat unit`), resolution, quality level, and character stats (`FCharacterStats` in `ADCharacter`: LOD0 triangles, sections, bones, texture memory, the LOD currently rendered and its triangles) against the §7.3 budgets (`CharacterBudget` constants, shown red when exceeded). Draw calls are not counted by the overlay; sections approximate base-pass draws without outlines.
+- Item swap latency: `ad.ItemBench [swaps]` in play (min/avg/p95/max per slot, cold vs. loaded) and the render test `AttiresDesire.Render.Creator`.
 - `L_PerfTest` map + `Scripts/perf.ps1`: runs a scripted sequence (load, 100 swaps, slider sweeps), records with CSV profiler, fails if budgets are exceeded. Run before every milestone exit.
 - Unreal Insights for deeper analysis.
 
@@ -806,8 +824,8 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D14 | 2026-11-25 | **MakeHuman / MPFB2 as asset source (CC0), not as code base** | Saves the hardest asset work; GPL/AGPL code would force the game to be GPL |
 | D15 | 2026-11-25 | **Community features inside the game first**; web gallery in M5 | Product decision |
 | D16 | open (M0) | Toon approach A or B, outline approach, anti-aliasing method | Decide by prototype comparison |
-| D17 | open (M0) | Clothing-follows-body approach (Mutable reshape vs. per-item morphs) | Decide by prototype |
-| D18 | open (M0) | Mutable vs. fallback skeletal merge | Decide by latency/quality in spike |
+| D17 | 2026-11-25 | **Clothing follows the body through per-item morph targets** (same names as the body slider morphs, merged by Mutable as real-time morph targets) plus the body skin weights for bone-scale sliders; not Mutable reshape | Slider drags stay same-frame morph weight changes without any Mutable rebuild (§5.3); reshape needs a rebuild per change (~35 ms, as measured for swaps) and build-time body morphs. The placeholders follow the weight/chest/height extremes without visible clipping (M0 clipping renders). Cost: each item needs the morph transfer in Blender (automated for the M0 placeholders; a pipeline step for real items in M1) |
+| D18 | 2026-11-25 | **Mutable** for character assembly; the leader-pose path stays as a debug/fallback backend | Swaps take 2-3 frames (avg 34 ms, p95 51 ms; target ≤ 250 ms), real-time morphs work, Remove Mesh hides 1,010 skin triangles under the top (fallback: none; per-region body sections would add sections), one merged component. Leader pose swaps faster (< 1 ms when loaded) but has no body hiding and a component per item; `FSkeletalMeshMerge` can't keep morphs. Risks: Mutable is Beta; the editor compiles the CO once per session (< 1 s); the graph builder relies on Mutable's private node classes (D32) |
 | D19 | 2026-11-25 | Email OTP login first, OAuth via loopback later, Steam login at Steam release | Works in a desktop game without browser redirects |
 | D20 | 2026-11-25 | Git + Git LFS with file locking | Solo dev + agents; binary assets need locks |
 | D21 | open (M1) | UI binding: UMG MVVM plugin vs. plain delegates | Decide when the first real creator screen is built |
@@ -821,3 +839,4 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D29 | 2026-11-25 | body_a = MakeHuman feminine young adult (gender 0, age 25 y, other macros 0.5); slider extremes at MakeHuman macro 0/1 except height (0.30/0.65) | Fits an anime fashion creator; the full height macro range (1.24-2.29 m) is unusable |
 | D30 | 2026-11-25 | M0 underwear is a placeholder mesh section of the body selected by script; replaced by a texture region with the toon materials | No CC0 underwear asset installed; FR-125 needs it from the start |
 | D31 | 2026-11-25 | Height slider = bone scale (Root ×s, head ×1/s) via `UBodyAnimInstance`, not morph targets; body exported in cm (bone scale 1); LOD1 50 % with remapped morphs below screen size 0.3 | Animation and skinned clothing follow bones, not morphs; MakeHuman keeps the head size when height changes; ×100 root scale breaks bone scaling and retargeting |
+| D32 | 2026-11-25 | `CO_Character`'s graph is **generated from the item definitions** in C++ (`UCharacterObjectBuilder`, ADEditor) instead of edited by hand | Reviewable, reproducible, data-driven (NFR-061). Mutable's node classes are private, so nodes are created through the public UEdGraph API and configured by property reflection; the builder fails naming the node class/property if a Mutable update renames one. No engine or plugin changes |
