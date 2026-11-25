@@ -10,12 +10,15 @@ rig and weights are MakeHuman CC0 data.
 Output (all overwritten, so the script is idempotent):
     SK_BodyA.fbx        mesh + rig + shape keys for Unreal (Scripts/Editor/import_base_body.py)
     body_a.blend        Blender source
-    body_a.build.json   macros, versions, slider extremes and stats of this build
+    body_a.build.json   macros, versions, slider extremes, bone scales and stats of this build
 
-Shape keys (spec §5.2): <slider>_min / <slider>_max for weight, chest, height. Each key is the
-mesh at that MakeHuman macro extreme with all other macros neutral. Slider v in [0, 1] drives
-_min with max(0, 1 - 2v) and _max with max(0, 2v - 1). Height keys are re-grounded so the feet
-stay on Z = 0.
+Shape keys (spec §5.2): <slider>_min / <slider>_max for weight and chest. Each key is the mesh at
+that MakeHuman macro extreme with all other macros neutral. Slider v in [0, 1] drives _min with
+max(0, 1 - 2v) and _max with max(0, 2v - 1).
+
+Height is a bone-scale slider (D31), not a shape key: the script measures the body at the height
+macro extremes and records height_m and the uniform root scale for each end in body_a.build.json
+(bone_scale_sliders). import_base_body.py writes those scales into DT_BodySliders.
 
 Sections: Body (skin), Underwear (placeholder region of the body mesh, FR-125, never hidden),
 Eyes (MakeHuman eyeball helpers, placeholder until the anime head exists).
@@ -47,15 +50,18 @@ NEUTRAL_MACROS = {
     "firmness": 0.5,
 }
 
-# Slider id -> (MakeHuman macro, macro value baked into _min, value baked into _max).
-# Height uses a narrower range: the full macro spans 1.24-2.29 m, far beyond a sensible creator
-# range (requirements §8 risk "limit slider ranges"). 0.30-0.65 gives about 1.45-1.80 m.
+# Morph sliders: id -> (MakeHuman macro, macro value baked into _min, value baked into _max).
 SLIDERS = {
     "weight": ("weight", 0.0, 1.0),
     "chest": ("cupsize", 0.0, 1.0),
+}
+
+# Bone-scale sliders (D31): id -> (macro, value at slider 0, value at slider 1). Only the body
+# height at those values is measured. Height keeps the D29 range: the full macro spans
+# 1.24-2.29 m; 0.30-0.65 gives about 1.45-1.80 m.
+BONE_SCALE_SLIDERS = {
     "height": ("height", 0.30, 0.65),
 }
-REGROUND = {"height"}
 
 RIG = "game_engine"
 KEEP_GROUPS = ("body", "helper-l-eye", "helper-r-eye")
@@ -187,6 +193,28 @@ def delete_unkept_vertices(obj, keep):
     obj.data.update()
 
 
+def to_centimeters(rig, body):
+    """Rescales the scene to centimeters with applied transforms (unit scale 0.01, objects at
+    scale 1). Otherwise the m->cm conversion lands as a x100 scale on the Root bone in Unreal,
+    which breaks bone-scale sliders and retargeting (D31)."""
+    scene = bpy.context.scene
+    scene.unit_settings.system = "METRIC"
+    scene.unit_settings.scale_length = 0.01
+    rig.scale = (100.0, 100.0, 100.0)
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action="DESELECT")
+    rig.select_set(True)
+    body.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True, properties=False)
+    bpy.context.view_layer.update()
+    zs = [(body.matrix_world @ v.co).z for v in body.data.vertices]
+    pelvis_z = (rig.matrix_world @ rig.data.bones["pelvis"].head_local).z
+    log(f"centimeters: body height {max(zs) - min(zs):.2f}, pelvis z {pelvis_z:.2f}, rig scale {tuple(rig.scale)}, mesh scale {tuple(body.scale)}")
+    if abs(rig.scale[0] - 1.0) > 1e-6 or abs(body.scale[0] - 1.0) > 1e-6 or not 100.0 < max(zs) - min(zs) < 250.0:
+        raise RuntimeError("centimeter conversion failed")
+
+
 def render_previews(obj, rig, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     scene = bpy.context.scene
@@ -239,18 +267,30 @@ def main():
     eye_verts = group_members(body, EYE_GROUPS)
 
     neutral = mix_coords(body)
-    ground = min_z(neutral, body_verts)
     extremes = {}
     for slider, (macro, low, high) in SLIDERS.items():
         for end, value in (("min", low), ("max", high)):
             set_macros(body, {macro: value})
-            coords = mix_coords(body)
-            if slider in REGROUND:
-                dz = ground - min_z(coords, body_verts)
-                coords = [c + dz if i % 3 == 2 else c for i, c in enumerate(coords)]
-            extremes[f"{slider}_{end}"] = coords
+            extremes[f"{slider}_{end}"] = mix_coords(body)
         set_macros(body, {macro: NEUTRAL_MACROS[macro]})
     log("captured slider extremes: " + ", ".join(extremes))
+
+    def body_height(coords):
+        zs = [coords[i * 3 + 2] for i in body_verts]
+        return max(zs) - min(zs)
+
+    neutral_height = body_height(neutral)
+    bone_scales = {}
+    for slider, (macro, low, high) in BONE_SCALE_SLIDERS.items():
+        entry = {"macro": macro, "macro_at_min": low, "macro_at_max": high, "neutral_height_m": round(neutral_height, 4)}
+        for end, value in (("min", low), ("max", high)):
+            set_macros(body, {macro: value})
+            h = body_height(mix_coords(body))
+            entry[f"height_m_at_{end}"] = round(h, 4)
+            entry[f"scale_at_{end}"] = round(h / neutral_height, 5)
+        set_macros(body, {macro: NEUTRAL_MACROS[macro]})
+        bone_scales[slider] = entry
+    log(f"bone-scale sliders: {bone_scales}")
 
     # Landmarks for the underwear region, measured on the neutral body.
     midline = [i for i in body_verts if abs(neutral[i * 3]) < 0.002]
@@ -308,6 +348,8 @@ def main():
     if args.preview_dir:
         render_previews(body, rig, os.path.abspath(args.preview_dir))
 
+    to_centimeters(rig, body)
+
     bpy.ops.object.select_all(action="DESELECT")
     body.select_set(True)
     rig.select_set(True)
@@ -315,11 +357,18 @@ def main():
     fbx = os.path.join(out_dir, "SK_BodyA.fbx")
     bpy.ops.export_scene.fbx(
         filepath=fbx, use_selection=True, object_types={"ARMATURE", "MESH"},
-        apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL",
+        # Scene is in cm with unit scale 0.01 (to_centimeters), so nothing is scaled on export.
+        apply_unit_scale=True, apply_scale_options="FBX_SCALE_NONE",
         mesh_smooth_type="FACE", use_mesh_modifiers=False, add_leaf_bones=False,
         primary_bone_axis="Y", secondary_bone_axis="X", armature_nodetype="NULL",
         use_armature_deform_only=True, bake_anim=False, use_custom_props=False)
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, "body_a.blend"), compress=True)
+    # No body_a.blend1 backup next to the source; restore the user's preference afterwards.
+    prefs = bpy.context.preferences.filepaths
+    saved_versions, prefs.save_version = prefs.save_version, 0
+    try:
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out_dir, "body_a.blend"), compress=True)
+    finally:
+        prefs.save_version = saved_versions
 
     record = {
         "asset": "body_a",
@@ -327,7 +376,8 @@ def main():
         "blender_version": bpy.app.version_string,
         "mpfb_version": ".".join(str(x) for x in addon_utils.module_bl_info(importlib.import_module(MPFB)).get("version", ())) or "see blender_manifest.toml",
         "neutral_macros": NEUTRAL_MACROS,
-        "sliders": {s: {"macro": m, "macro_at_min": lo, "macro_at_max": hi, "regrounded": s in REGROUND} for s, (m, lo, hi) in SLIDERS.items()},
+        "sliders": {s: {"macro": m, "macro_at_min": lo, "macro_at_max": hi} for s, (m, lo, hi) in SLIDERS.items()},
+        "bone_scale_sliders": bone_scales,
         "rig": RIG,
         "underwear_landmarks_m": {"crotch_z": round(crotch_z, 4), "pelvis_z": round(pelvis_z, 4), "bust_z": round(bust_z, 4)},
         "stats": stats,
