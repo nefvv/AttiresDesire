@@ -11,7 +11,7 @@ Run in the editor (Python console, MCP) or headless:
 
 Creates, per item, under /Game/AttiresDesire/Items/<Slot>/<ItemId>/:
     SK_<Name>        skinned to SK_BodyA_Skeleton, morph targets weight/chest _min/_max, LOD0 + LOD1 (50 %)
-    MI_<Name>        placeholder color until the toon materials (D16)
+    MI_<Name>        instance of M_Placeholder (usage flags for Mutable meshes), until the toon materials (D16)
     DA_<ItemId>      UItemDefinition (slot, mesh, HidesBodyRegions, license record)
 and the hide regions under /Game/AttiresDesire/Characters/Base/BodyA/Regions/SK_BodyA_Hide_<region>.
 License records (FR-133): package metadata AD.License.* on meshes, UItemDefinition.License on items.
@@ -19,8 +19,12 @@ License records (FR-133): package metadata AD.License.* on meshes, UItemDefiniti
 
 import json
 import os
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import placeholder_material  # noqa: E402  (sibling module: M_Placeholder with skeletal/morph usage flags)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SOURCE = os.path.join(REPO, "ArtSource", "Placeholders")
@@ -29,7 +33,6 @@ SKELETON_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA_Skeleton"
 REGIONS_DEST = "/Game/AttiresDesire/Characters/Base/BodyA/Regions"
 SKIN_MI_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/Materials/MI_BodyA_Skin"
 ITEMS_ROOT = "/Game/AttiresDesire/Items"
-PARENT_MATERIAL = "/Engine/BasicShapes/BasicShapeMaterial"
 # An item must carry every body slider morph that moves it (spec §5.2 approach 2). Unreal drops
 # morph targets that move no vertex, so morphs whose Blender delta is below this are not required.
 MORPH_REQUIRED_DELTA_CM = 0.01
@@ -111,17 +114,9 @@ def delete_interchange_leftovers(dest, keep):
 
 
 def ensure_material_instance(dest, name, color):
-    path = f"{dest}/{name}"
-    mi = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
-    if mi is None:
-        mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            name, dest, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    unreal.MaterialEditingLibrary.set_material_instance_parent(mi, unreal.load_asset(PARENT_MATERIAL))
-    linear = unreal.Color(r=color[0], g=color[1], b=color[2], a=255)
-    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(
-        mi, "Color", unreal.MathLibrary.conv_color_to_linear_color(linear))
-    save(mi)
-    return mi
+    # Parent M_Placeholder carries the usage flags Mutable-generated meshes need (skeletal mesh, morph targets).
+    linear = unreal.MathLibrary.conv_color_to_linear_color(unreal.Color(r=color[0], g=color[1], b=color[2], a=255))
+    return placeholder_material.ensure_instance(dest, name, linear)
 
 
 def assign_single_material(mesh, mi):
