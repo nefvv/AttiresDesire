@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
+#include "ItemDefinition.h"
 #include "Misc/DataValidation.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
@@ -13,6 +14,19 @@
 TMap<FString, FString> UAssetLicenseValidator::ReadRecord(const UObject* Asset)
 {
 	TMap<FString, FString> Record;
+	if (const UItemDefinition* Item = Cast<UItemDefinition>(Asset))
+	{
+		const FAssetLicense& License = Item->License;
+		Record.Add(AssetLicense::SourceKey, StaticEnum<EAssetSource>()->GetNameStringByValue(static_cast<int64>(License.Source)));
+		Record.Add(AssetLicense::AuthorKey, License.Author);
+		Record.Add(AssetLicense::SpdxKey, License.Spdx);
+		Record.Add(AssetLicense::AttributionKey, License.Attribution);
+		Record.Add(AssetLicense::OriginUrlKey, License.OriginUrl);
+		Record.Add(AssetLicense::GeneratorKey, License.Generator);
+		Record.Add(AssetLicense::TermsRefKey, License.TermsRef);
+		Record.Add(AssetLicense::ApprovedShareAlikeKey, License.bApprovedShareAlike ? TEXT("true") : TEXT("false"));
+		return Record;
+	}
 	UPackage* Package = Asset ? Asset->GetPackage() : nullptr;
 	if (!Package)
 	{
@@ -35,7 +49,7 @@ bool UAssetLicenseValidator::CanValidateAsset_Implementation(const FAssetData& I
 	{
 		return false;
 	}
-	return InObject->IsA<USkeletalMesh>() || InObject->IsA<UStaticMesh>() || InObject->IsA<UTexture>();
+	return InObject->IsA<USkeletalMesh>() || InObject->IsA<UStaticMesh>() || InObject->IsA<UTexture>() || InObject->IsA<UItemDefinition>();
 }
 
 EDataValidationResult UAssetLicenseValidator::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context)
