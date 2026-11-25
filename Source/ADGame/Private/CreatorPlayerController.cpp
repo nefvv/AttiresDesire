@@ -163,9 +163,14 @@ void ACreatorPlayerController::OnMouseLook(const FInputActionValue& Value)
 	float CursorX = 0.f, CursorY = 0.f;
 	const bool bHasCursor = GetMousePosition(CursorX, CursorY);
 	const FVector2D Cursor(CursorX, CursorY);
-	const bool bContinuesDrag = bDragging && bWasDragging && bHasCursor;
+	// With a visible cursor, Unreal sends no mouse-move events while no button is held, so a release is
+	// never observed here. A drag only continues if the previous event was in the previous frame;
+	// otherwise this event starts a new drag (no jump from where the last drag ended).
+	const bool bContiguous = LastDragFrame != 0 && GFrameCounter - LastDragFrame <= 1;
+	const bool bContinuesDrag = bDragging && bWasDragging && bHasCursor && bContiguous;
 	const FVector2D ScreenDelta = bContinuesDrag ? Cursor - LastDragCursor : FVector2D::ZeroVector; // pixels, +Y = down
 	LastDragCursor = Cursor;
+	LastDragFrame = GFrameCounter;
 	bWasDragging = bDragging && bHasCursor;
 	if (!bContinuesDrag || ScreenDelta.IsNearlyZero())
 	{

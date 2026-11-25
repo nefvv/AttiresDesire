@@ -66,6 +66,7 @@ private:
 
 	/** Cursor position at the previous mouse event while dragging (screen pixels). */
 	FVector2D LastDragCursor = FVector2D::ZeroVector;
+	uint64 LastDragFrame = 0;
 	bool bWasDragging = false;
 
 	UPROPERTY(Transient)
