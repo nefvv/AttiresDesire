@@ -31,7 +31,7 @@ protected:
 
 	/** Degrees of orbit per pixel of cursor movement (LMB/MMB drag). */
 	UPROPERTY(EditAnywhere, Category = "Creator|Input")
-	float MouseOrbitDegreesPerPixel = 0.5f;
+	float MouseOrbitDegreesPerPixel = 0.35f;
 
 	/** RMB drag pan speed; 1 = the subject stays under the cursor. */
 	UPROPERTY(EditAnywhere, Category = "Creator|Input")

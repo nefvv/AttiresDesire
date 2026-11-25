@@ -45,12 +45,27 @@ namespace CreatorOrbit
 		ClampFocus(State, Subject);
 	}
 
+	void KeepAboveFloor(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject)
+	{
+		// Camera height = Focus.Z + Distance * sin(Elevation) (see GetLocation).
+		const float MinZ = static_cast<float>(Subject.Base.Z) + Limits.MinCameraHeight;
+		const float Distance = FMath::Max(State.Distance, 1.f);
+		const float SinNeeded = (MinZ - static_cast<float>(State.Focus.Z)) / Distance;
+		if (SinNeeded <= -1.f)
+		{
+			return; // any elevation keeps the camera above the floor
+		}
+		const float MinElevationForFloor = FMath::RadiansToDegrees(FMath::Asin(FMath::Min(SinNeeded, 1.f)));
+		State.Elevation = FMath::Min(FMath::Max(State.Elevation, MinElevationForFloor), Limits.MaxElevation);
+	}
+
 	void Clamp(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject)
 	{
 		State.Yaw = FRotator::NormalizeAxis(State.Yaw);
 		State.Elevation = FMath::Clamp(State.Elevation, Limits.MinElevation, Limits.MaxElevation);
 		State.Distance = FMath::Clamp(State.Distance, Limits.MinDistance, Limits.MaxDistance);
 		ClampFocus(State, Subject);
+		KeepAboveFloor(State, Limits, Subject);
 	}
 
 	FRotator GetRotation(const FCreatorOrbitState& State, const FCreatorSubjectFrame& Subject)

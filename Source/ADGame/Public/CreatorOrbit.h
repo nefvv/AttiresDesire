@@ -48,6 +48,10 @@ struct ADGAME_API FCreatorOrbitLimits
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "1"))
 	float MaxDistance = 800.f;
+
+	/** The camera never goes lower than this above the subject's feet (cm), so it can't look from under the floor. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "0"))
+	float MinCameraHeight = 15.f;
 };
 
 /** World-space description of the subject the camera orbits. */
@@ -96,7 +100,10 @@ namespace CreatorOrbit
 	/** Moves the focus in the camera plane by Right/Up cm, then keeps it on the subject. */
 	ADGAME_API void Pan(FCreatorOrbitState& State, float Right, float Up, const FCreatorSubjectFrame& Subject);
 
-	/** Applies all limits: elevation, distance, focus inside the subject's bounds. */
+	/** Raises the elevation just enough that the camera stays MinCameraHeight above the subject's feet. */
+	ADGAME_API void KeepAboveFloor(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject);
+
+	/** Applies all limits: elevation, distance, focus inside the subject's bounds, camera above the floor. */
 	ADGAME_API void Clamp(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject);
 
 	ADGAME_API FRotator GetRotation(const FCreatorOrbitState& State, const FCreatorSubjectFrame& Subject);

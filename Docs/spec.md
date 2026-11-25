@@ -207,7 +207,7 @@ public:
 
 Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`). Region focus (FR-010) reuses the same animated transition with a framing taken from `DT_BodyRegions` (§8.2a).
 - The rig is the possessed pawn of `ACreatorGameMode` and orbits the actor tagged `CreatorSubject`. Preset framing is stored as fractions of the subject's height (focus height, framed height, elevation), so it follows the height slider (call `RefreshSubjectFrame()` after body changes). Presets keep the current yaw and blend in 0.35 s (ease in/out, distance blended logarithmically); any user input cancels a blend. The camera math is a pure namespace (`CreatorOrbit`) with unit tests.
-- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds.
+- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds; the camera stays at least 15 cm above the floor (no view from below, also for content safety, FR-125).
 - The rig ticks only while a preset blend runs; everything else is event-driven.
 - Until the base body exists, `ACreatorPlaceholderMannequin` (175 cm, engine basic shapes) is the subject.
 

@@ -198,6 +198,42 @@ void FCreatorOrbitSpec::Define()
 			TestTrue(TEXT("slow start"), CreatorOrbit::EaseInOut(0.1f) < 0.1f);
 		});
 	});
+
+	Describe("Floor", [this]()
+	{
+		It("lifts a camera that would be under the floor to the minimum height", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(0, 0, 90);
+			State.Elevation = -30.f; // 300 cm away this would put the camera 60 cm below the floor
+			State.Distance = 300.f;
+			CreatorOrbit::KeepAboveFloor(State, Limits, Subject);
+			const float CameraZ = static_cast<float>(CreatorOrbit::GetLocation(State, Subject).Z);
+			TestNearlyEqual(TEXT("Camera sits at MinCameraHeight"), CameraZ, Limits.MinCameraHeight, 0.01f);
+			TestTrue(TEXT("Still looking up"), State.Elevation < 0.f);
+		});
+
+		It("keeps a low camera that is already above the floor", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(0, 0, 160);
+			State.Elevation = -30.f; // close to the face: camera at 160 - 50 = 110 cm
+			State.Distance = 100.f;
+			CreatorOrbit::KeepAboveFloor(State, Limits, Subject);
+			TestEqual(TEXT("Elevation unchanged"), State.Elevation, -30.f);
+		});
+
+		It("is applied by Clamp", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(0, 0, 20);
+			State.Elevation = -30.f;
+			State.Distance = 400.f;
+			CreatorOrbit::Clamp(State, Limits, Subject);
+			TestTrue(TEXT("Camera above the floor"),
+				CreatorOrbit::GetLocation(State, Subject).Z >= Limits.MinCameraHeight - 0.01);
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

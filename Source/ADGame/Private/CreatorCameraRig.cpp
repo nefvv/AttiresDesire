@@ -126,6 +126,7 @@ void ACreatorCameraRig::AddOrbitInput(float DeltaYaw, float DeltaElevation)
 {
 	CancelBlend();
 	CreatorOrbit::Orbit(State, DeltaYaw, DeltaElevation, Limits);
+	CreatorOrbit::KeepAboveFloor(State, Limits, SubjectFrame);
 	ApplyStateToCamera();
 }
 
@@ -133,6 +134,7 @@ void ACreatorCameraRig::AddZoomSteps(float Steps)
 {
 	CancelBlend();
 	CreatorOrbit::Zoom(State, FMath::Pow(ZoomStepFactor, Steps), Limits);
+	CreatorOrbit::KeepAboveFloor(State, Limits, SubjectFrame); // zooming out while looking up would sink the camera
 	ApplyStateToCamera();
 }
 
@@ -141,6 +143,7 @@ void ACreatorCameraRig::AddPanInput(FVector2D ViewFraction)
 	CancelBlend();
 	const float ViewHeight = CreatorOrbit::VisibleHeightAtFocus(State, FieldOfView, GetViewAspectRatio());
 	CreatorOrbit::Pan(State, ViewFraction.X * ViewHeight, ViewFraction.Y * ViewHeight, SubjectFrame);
+	CreatorOrbit::KeepAboveFloor(State, Limits, SubjectFrame);
 	ApplyStateToCamera();
 }
 
