@@ -16,6 +16,7 @@
 		{ "Name": "Mutable", "Enabled": true },
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
 		{ "Name": "ModelContextProtocol", "Enabled": true },
+		{ "Name": "EditorToolset", "Enabled": true, "TargetAllowList": [ "Editor" ] },
 		{ "Name": "VisualStudioCodeSourceCodeAccess", "Enabled": true }
 	]
 }

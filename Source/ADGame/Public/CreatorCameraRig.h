@@ -1,0 +1,113 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "CreatorOrbit.h"
+#include "CreatorCameraRig.generated.h"
+
+class UCameraComponent;
+
+/**
+ * Creator viewport camera (FR-001, FR-002, spec §5.1): orbits, zooms and pans around the subject
+ * (the actor tagged SubjectTag) and blends to the presets full / upper / face.
+ *
+ * Updates are event-driven: input calls move the camera directly. The actor only ticks while a
+ * preset blend runs (≤ PresetBlendSeconds), then disables its tick again.
+ */
+UCLASS()
+class ADGAME_API ACreatorCameraRig : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	ACreatorCameraRig();
+
+	/** Sets the actor to orbit around and re-frames the current preset instantly. */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void SetSubject(AActor* InSubject);
+
+	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
+	AActor* GetSubject() const { return Subject; }
+
+	/** Re-reads the subject's bounds (call after body shape changes, e.g. the height slider). */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void RefreshSubjectFrame();
+
+	/** Switches to a preset, animated unless bInstant (FR-002: ≤ 400 ms). */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void ApplyPreset(ECreatorCameraPreset Preset, bool bInstant = false);
+
+	/** Orbit by degrees around the subject's vertical axis (yaw) and up/down (positive elevation = camera higher). */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void AddOrbitInput(float DeltaYaw, float DeltaElevation);
+
+	/** Zoom in notches (mouse wheel). Positive zooms in. */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void AddZoomSteps(float Steps);
+
+	/** Pans the focus by a fraction of the visible view height (x right, y up). */
+	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
+	void AddPanInput(FVector2D ViewFraction);
+
+	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
+	const FCreatorOrbitState& GetOrbitState() const { return State; }
+
+	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
+	bool IsBlending() const { return bBlending; }
+
+	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
+	ECreatorCameraPreset GetLastPreset() const { return LastPreset; }
+
+	const FCreatorSubjectFrame& GetSubjectFrame() const { return SubjectFrame; }
+
+	/** Tag that marks the subject actor in the stage map. */
+	static const FName DefaultSubjectTag;
+
+	virtual void Tick(float DeltaSeconds) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, Category = "Creator|Camera")
+	TObjectPtr<UCameraComponent> Camera;
+
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera")
+	FName SubjectTag = DefaultSubjectTag;
+
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera")
+	TMap<ECreatorCameraPreset, FCreatorCameraPresetSpec> Presets;
+
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera")
+	ECreatorCameraPreset InitialPreset = ECreatorCameraPreset::Full;
+
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera")
+	FCreatorOrbitLimits Limits;
+
+	/** Horizontal field of view in degrees. A narrow lens flattens the face less. */
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera", meta = (ClampMin = "10", ClampMax = "90"))
+	float FieldOfView = 40.f;
+
+	/** Preset switch duration (FR-002 requires ≤ 0.4 s). */
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera", meta = (ClampMin = "0", ClampMax = "0.4"))
+	float PresetBlendSeconds = 0.35f;
+
+	/** Distance factor per zoom notch (< 1). */
+	UPROPERTY(EditAnywhere, Category = "Creator|Camera", meta = (ClampMin = "0.5", ClampMax = "0.99"))
+	float ZoomStepFactor = 0.88f;
+
+private:
+	void ApplyStateToCamera();
+	void CancelBlend();
+	float GetViewAspectRatio() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> Subject;
+
+	FCreatorSubjectFrame SubjectFrame;
+	FCreatorOrbitState State;
+	FCreatorOrbitState BlendFrom;
+	FCreatorOrbitState BlendTo;
+	float BlendElapsed = 0.f;
+	bool bBlending = false;
+	ECreatorCameraPreset LastPreset = ECreatorCameraPreset::Full;
+};

@@ -62,7 +62,7 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 | Backend access from Unreal | Own `ADBackend` module on `FHttpModule` + `Json` (no official Supabase Unreal SDK) | Small surface: auth, REST, storage, functions |
 | Schema | JSON Schema file `Schema/character.schema.json` (source of truth) + shared fixtures | Used by C++ tests and the TypeScript edge function |
 | Version control | Git + Git LFS (lockable `.uasset` / `.umap`) | Binary assets can't be merged; locking prevents conflicts |
-| AI tooling | Claude Code + **Unreal MCP** plugin (Epic, plugin name `ModelContextProtocol`, Experimental in 5.8; MCP server in the editor), Meshy plugin. Not needed: `MCPClientToolset` (the reverse direction) | Editor automation, asset import |
+| AI tooling | Claude Code + **Unreal MCP** plugin (Epic, plugin name `ModelContextProtocol`, Experimental in 5.8; MCP server in the editor) + **`EditorToolset`** (Epic, editor-only, Experimental; provides the MCP tools for PIE, viewport screenshots, actors, assets and scripted tool calls, D27), Meshy plugin. Not needed: `MCPClientToolset` (the reverse direction) | Editor automation, asset import |
 | Crash reporting | Sentry (EU region) Unreal SDK or BugSplat, decided in M4 | Crash dumps from testers |
 | Distribution | itch.io / Steam Playtest for closed beta, Steam for release (M5) | |
 
@@ -205,7 +205,11 @@ public:
 };
 ```
 
-Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`).
+Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`). Region focus (FR-010) reuses the same animated transition with a framing taken from `DT_BodyRegions` (§8.2a).
+- The rig is the possessed pawn of `ACreatorGameMode` and orbits the actor tagged `CreatorSubject`. Preset framing is stored as fractions of the subject's height (focus height, framed height, elevation), so it follows the height slider (call `RefreshSubjectFrame()` after body changes). Presets keep the current yaw and blend in 0.35 s (ease in/out, distance blended logarithmically); any user input cancels a blend. The camera math is a pure namespace (`CreatorOrbit`) with unit tests.
+- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds; the camera stays at least 15 cm above the floor (no view from below, also for content safety, FR-125).
+- The rig ticks only while a preset blend runs; everything else is event-driven.
+- Until the base body exists, `ACreatorPlaceholderMannequin` (175 cm, engine basic shapes) is the subject.
 
 ### 5.2 Base body and body shape (FR-020, FR-021, FR-030)
 - **Base body** = MakeHuman base mesh exported from Blender with MPFB2, using MPFB2's game-engine rig [verify in M0: bone naming vs. UE retargeting], plus an **own anime head** joined at a neck seam (same skin material, matched normals at the seam).
@@ -356,7 +360,7 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 - Memory stable after 100 item swaps (NFR-006): checked by an automation test.
 
 ### 7.6 Measuring
-- In-game stats overlay (`-debugstats` or dev menu): fps, `stat unit` values, character stats.
+- In-game stats overlay (`ACreatorHUD`; `-debugstats`, F3 or `ad.StatsOverlay 1`): fps, `stat unit` values (frame, game, draw, RHI, GPU ms, same smoothing as `stat unit`), resolution, quality level, and character stats (`FCharacterStats` in `ADCharacter`: LOD0 triangles, sections, bones, texture memory) against the §7.3 budgets (`CharacterBudget` constants, shown red when exceeded). Draw calls are not counted by the overlay; sections approximate base-pass draws without outlines.
 - `L_PerfTest` map + `Scripts/perf.ps1`: runs a scripted sequence (load, 100 swaps, slider sweeps), records with CSV profiler, fails if budgets are exceeded. Run before every milestone exit.
 - Unreal Insights for deeper analysis.
 
@@ -382,6 +386,13 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 ### 8.2 Creator layout
 - Viewport left (~65 %), category tabs + panel right. Story prompt as a collapsible card. Camera preset buttons and undo/redo overlaid on the viewport.
 - Categories: Body · Skin · Face · Eyes · Hair · Outfit · Accessories · Make-up · Pose.
+
+### 8.2a Click-to-edit (FR-010–FR-012)
+- **Region table** `DT_BodyRegions` (data, not code): `RegionId` (e.g. `face`, `hair`, `torso`, `arms`, `legs`, `feet`), the physics-asset bodies / bones that belong to it, the category (and sub-section) to open, camera framing (focus bone + framing as a fraction of body height, so it follows the height slider), and for FR-012 the drag axes → slider IDs.
+- **Picking**: on hover/click, a line trace from the cursor against the character's physics asset on a dedicated trace channel (`CreatorPick`) returns the hit bone → region. This works the same for the base body and for clothing, because everything shares the base skeleton. No per-frame allocation; trace only when the cursor moves [verify in M1: physics asset traces on the Mutable-generated mesh].
+- **Hover highlight**: custom-depth stencil per region (or a region-mask parameter on the toon materials) + a soft outline/tint post-process. Must stay within the frame budget (§7.2) and is part of the quality preset table only if it adds a pass.
+- **Flow**: `UCreatorViewModel` owns the selected region; picking lives in `ADGame` (controller), the panel switch in `ADUI`. Clicking a region is not an undo step (camera/selection only).
+- **Input**: LMB click (press + release without drag beyond a few pixels) selects; LMB drag still orbits. Gamepad/keyboard cycle regions (FR-011).
 - Shared widgets (C++ base + Blueprint style): `UADSlider` (value field + reset), `UADColorPicker` (swatches + HSV + recent), `UADItemGrid` (virtualized `UListView`/`UTileView`, async thumbnails, keyboard/gamepad navigation), `UADCategoryTabs`.
 - Gamepad support through CommonUI input routing (Should).
 
@@ -674,7 +685,7 @@ Run on save and in CI (`-run=DataValidation`). Fail when:
 
 ### 11.2 AI tooling
 - **Claude Code** in the repo root (reads `CLAUDE.md` automatically).
-- **Unreal MCP** (Epic plugin, enabled in the project; server auto-starts with the editor on port 8100 via `Config/DefaultEditorPerProjectUserSettings.ini`; `.mcp.json` is committed in the repo root; the editor must be running for agents to use it) for editor actions: inspecting assets, setting properties, placing actors, running Python, taking screenshots.
+- **Unreal MCP** (Epic plugin `ModelContextProtocol` + `EditorToolset` for the editor tools, both enabled in the project; server auto-starts with the editor on port 8100 via `Config/DefaultEditorPerProjectUserSettings.ini`; `.mcp.json` is committed in the repo root; the editor must be running for agents to use it) for editor actions: inspecting assets, setting properties, placing actors, running Python, taking screenshots.
 - **Meshy plugin** for importing generated models into the editor.
 - Preferred order for agents: C++ → Python editor scripts → MCP editor actions → manual Blueprint editing (CLAUDE.md §6).
 
@@ -721,9 +732,10 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 - `FCharacterData` + JSON + schema fixtures + migration framework.
 - `UItemDefinition`, Asset Manager setup, catalog export, validators, import script.
 - Categories: body (5 sliders), skin, eyes, hair (≥ 5), top/bottom/shoes (≥ 4 each), color regions.
+- Click-to-edit body regions with camera focus (FR-010, FR-011).
 - Undo/redo, randomize, reset, local drafts, JSON export/import.
 - Quality presets (manual).
-- **Exit criteria**: FR-001–FR-006, FR-007 (1 idle, Should), FR-009, FR-020–FR-023, FR-025, FR-026 (top, bottom, shoes), FR-030, FR-032, FR-033, FR-041 (local), FR-060, FR-125, FR-133, FR-135; NFR-001–NFR-003, NFR-006.
+- **Exit criteria**: FR-001–FR-006, FR-007 (1 idle, Should), FR-009–FR-011, FR-020–FR-023, FR-025, FR-026 (top, bottom, shoes), FR-030, FR-032, FR-033, FR-041 (local), FR-060, FR-125, FR-133, FR-135; NFR-001–NFR-003, NFR-006.
 
 ### M2 — Accounts, publishing, in-game gallery (3–4 weeks)
 - Supabase (EU), migrations, RLS, seed stories; `ADBackend` (auth OTP, REST, storage, functions).
@@ -794,3 +806,5 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D24 | 2026-11-25 | Share codes: 8 random Crockford base32 chars, server-generated with collision retry | Short, readable, no dependency on the UUID layout |
 | D25 | 2026-11-25 | Engine **UE 5.8** (instead of 5.7). Performance reference until M4 is the RTX 5080 dev machine; target hardware is tested before the closed beta, budgets (§7.3) are tracked from M0 | 5.8 is the current launcher version; only the dev machine is available now |
 | D26 | 2026-11-25 | M0 uses MakeHuman's own head as placeholder; a VRoid character is only a separate look test | Joining an anime head at a neck seam is art work, not needed to answer the M0 questions |
+| D27 | 2026-11-25 | Enable Epic's `EditorToolset` plugin (editor-only, Experimental) | Without it the MCP server only offers Skills and Fab tools; PIE, viewport screenshots and actor tools are needed to verify editor work (CLAUDE.md §6) |
+| D28 | 2026-11-25 | **Click-to-edit** is the main way into the creator (FR-010): region picking via physics-asset traces, region data in `DT_BodyRegions`; direct drag manipulation later (FR-012, Could) | Product direction: direct, life-sim-style editing with more depth |
