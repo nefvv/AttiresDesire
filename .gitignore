@@ -17,6 +17,7 @@ Plugins/*/Intermediate/
 *.VC.db
 *.VC.opendb
 *.code-workspace
+/.ignore
 
 # Secrets (CLAUDE.md §7: never in the repo)
 .env

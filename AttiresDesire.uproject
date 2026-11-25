@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.8",
+	"Category": "",
+	"Description": "Attire's Desire: anime-style character creator game",
+	"Modules": [
+		{ "Name": "AttiresDesire", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADCore", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADCharacter", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADBackend", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADGame", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADUI", "Type": "Runtime", "LoadingPhase": "Default" },
+		{ "Name": "ADEditor", "Type": "Editor", "LoadingPhase": "Default" }
+	],
+	"Plugins": [
+		{ "Name": "Mutable", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "ModelContextProtocol", "Enabled": true },
+		{ "Name": "VisualStudioCodeSourceCodeAccess", "Enabled": true }
+	]
+}
