@@ -56,6 +56,10 @@ struct ADCHARACTER_API FItemSwapResult
 	/** Engine frames between request and result. */
 	UPROPERTY(BlueprintReadOnly, Category = "Character")
 	int32 Frames = 0;
+
+	/** What happened: Mutable's update result (Success, ErrorOptimized = nothing rebuilt, ...), AlreadyWorn (no update requested), or Applied / Failed for the fallback. */
+	UPROPERTY(BlueprintReadOnly, Category = "Character")
+	FString Outcome;
 };
 
 DECLARE_DELEGATE_OneParam(FOnItemSwapped, const FItemSwapResult& /*Result*/);
@@ -118,7 +122,7 @@ private:
 	void SetItemLeaderPose(EItemSlot Slot, FName ItemId, FOnItemSwapped Done);
 	void ApplyLeaderPoseItem(EItemSlot Slot, FName ItemId, int32 Request, double Start, uint64 StartFrame, FOnItemSwapped Done);
 
-	static void Finish(const FOnItemSwapped& Done, EItemSlot Slot, FName ItemId, bool bSuccess, bool bSuperseded, double Start, uint64 StartFrame);
+	static void Finish(const FOnItemSwapped& Done, EItemSlot Slot, FName ItemId, bool bSuccess, bool bSuperseded, double Start, uint64 StartFrame, const FString& Outcome = FString());
 
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshComponent> Body;

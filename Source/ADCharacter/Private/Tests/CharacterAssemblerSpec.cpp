@@ -1,5 +1,6 @@
 #include "BodyAnimInstance.h"
 #include "CharacterAssembler.h"
+#include "CharacterMaterials.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/SkeletalMesh.h"
@@ -218,6 +219,11 @@ void FCharacterAssemblerSpec::Define()
 				TestNotNull(*FString::Printf(TEXT("Morph %s on the generated mesh"), Morph), Generated ? Generated->FindMorphTarget(Morph) : nullptr);
 			}
 			TestTrue(TEXT("UBodyAnimInstance kept (height bone scale)"), Cast<UBodyAnimInstance>(Body->GetAnimInstance()) != nullptr);
+			// Without the usage flags the transient generated mesh renders with the default material.
+			for (const FString& Problem : CharacterMaterials::FindProblems(Generated))
+			{
+				AddError(TEXT("Generated mesh material: ") + Problem);
+			}
 		});
 
 		LatentIt("puts the top on, hides the torso skin under it and keeps the underwear (FR-030, FR-125)", FTimespan::FromSeconds(30), [this](const FDoneDelegate& Done)
@@ -258,11 +264,17 @@ void FCharacterAssemblerSpec::Define()
 			Swap(EItemSlot::Hair, AssemblerTest::Ponytail, FDoneDelegate::CreateLambda([this, Done]()
 			{
 				TestTrue(TEXT("Ponytail on"), LastSwap.bSuccess && Assembler->GetItem(EItemSlot::Hair) == AssemblerTest::Ponytail);
+				TestEqual(TEXT("Rebuilt (not optimized away)"), LastSwap.Outcome, FString(TEXT("Success")));
+				TestTrue(TEXT("Took at least one frame"), LastSwap.Frames >= 1);
+				Swap(EItemSlot::Hair, AssemblerTest::Ponytail, FDoneDelegate::CreateLambda([this, Done]()
+				{
+				TestEqual(TEXT("Same item again is reported as already worn"), LastSwap.Outcome, FString(TEXT("AlreadyWorn")));
 				Swap(EItemSlot::Hair, TEXT("hair_missing_99"), FDoneDelegate::CreateLambda([this, Done]()
 				{
 					TestFalse(TEXT("Unknown item fails"), LastSwap.bSuccess);
 					TestEqual(TEXT("Hair unchanged"), Assembler->GetItem(EItemSlot::Hair), AssemblerTest::Ponytail);
 					Done.Execute();
+				}));
 				}));
 			}));
 		});

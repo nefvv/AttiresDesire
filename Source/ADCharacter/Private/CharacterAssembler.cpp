@@ -143,7 +143,7 @@ void UCharacterAssembler::SetItem(EItemSlot Slot, FName ItemId, FOnItemSwapped D
 	}
 }
 
-void UCharacterAssembler::Finish(const FOnItemSwapped& Done, EItemSlot Slot, FName ItemId, bool bSuccess, bool bSuperseded, double Start, uint64 StartFrame)
+void UCharacterAssembler::Finish(const FOnItemSwapped& Done, EItemSlot Slot, FName ItemId, bool bSuccess, bool bSuperseded, double Start, uint64 StartFrame, const FString& Outcome)
 {
 	FItemSwapResult Result;
 	Result.Slot = Slot;
@@ -152,6 +152,7 @@ void UCharacterAssembler::Finish(const FOnItemSwapped& Done, EItemSlot Slot, FNa
 	Result.bSuperseded = bSuperseded;
 	Result.LatencyMs = (FPlatformTime::Seconds() - Start) * 1000.0;
 	Result.Frames = static_cast<int32>(GFrameCounter - StartFrame);
+	Result.Outcome = Outcome.IsEmpty() ? FString(bSuccess ? TEXT("Applied") : TEXT("Failed")) : Outcome;
 	Done.ExecuteIfBound(Result);
 }
 
@@ -273,22 +274,41 @@ void UCharacterAssembler::SetItemMutable(EItemSlot Slot, FName ItemId, FOnItemSw
 		return;
 	}
 
+	// Already worn and nothing pending: Mutable would answer ErrorOptimized in 0 frames, which read like a
+	// suspiciously fast swap (M0 bug report). Say what happened instead.
+	if (PendingSwaps == 0 && Instance->GetEnumParameterSelectedOption(Parameter) == Option && Body->GetSkeletalMeshAsset() != BaseBodyMesh)
+	{
+		Finish(Done, Slot, ItemId, true, false, Start, StartFrame, TEXT("AlreadyWorn"));
+		return;
+	}
+
 	CurrentItems.Add(Slot, ItemId);
 	Instance->SetEnumParameterSelectedOption(Parameter, Option);
+	if (Instance->GetEnumParameterSelectedOption(Parameter) != Option)
+	{
+		UE_LOG(LogADCharacter, Warning, TEXT("CharacterAssembler: %s did not take %s.%s (selected %s)."), *Instance->GetName(), *Parameter, *Option,
+			*Instance->GetEnumParameterSelectedOption(Parameter));
+	}
 	++PendingSwaps;
 	FInstanceUpdateNativeDelegate Callback;
 	Callback.AddWeakLambda(this, [this, Done = MoveTemp(Done), Slot, ItemId, Start, StartFrame](const FUpdateContext& Context)
 	{
 		--PendingSwaps;
-		const bool bSuccess = Context.UpdateResult == EUpdateResult::Success || Context.UpdateResult == EUpdateResult::Warning
-			|| Context.UpdateResult == EUpdateResult::ErrorOptimized; // same result as before: nothing to change
+		const FString Outcome = StaticEnum<EUpdateResult>()->GetNameStringByValue(static_cast<int64>(Context.UpdateResult));
+		// ErrorOptimized: Mutable found the requested parameters equal to the committed (or running) update
+		// and rebuilt nothing. Correct only if the instance already shows this option.
+		const bool bOptimized = Context.UpdateResult == EUpdateResult::ErrorOptimized;
+		const bool bSuccess = Context.UpdateResult == EUpdateResult::Success || Context.UpdateResult == EUpdateResult::Warning || bOptimized;
 		const bool bSuperseded = Context.UpdateResult == EUpdateResult::ErrorReplaced;
-		if (!bSuccess && !bSuperseded)
+		if (bOptimized)
 		{
-			UE_LOG(LogADCharacter, Warning, TEXT("CharacterAssembler: Mutable update for %s failed (%s)."), *ItemId.ToString(),
-				*StaticEnum<EUpdateResult>()->GetNameStringByValue(static_cast<int64>(Context.UpdateResult)));
+			UE_LOG(LogADCharacter, Log, TEXT("CharacterAssembler: %s.%s needed no rebuild (ErrorOptimized)."), *ItemSlots::ParameterName(Slot), *ItemId.ToString());
 		}
-		Finish(Done, Slot, ItemId, bSuccess, bSuperseded, Start, StartFrame);
+		else if (!bSuccess && !bSuperseded)
+		{
+			UE_LOG(LogADCharacter, Warning, TEXT("CharacterAssembler: Mutable update for %s failed (%s)."), *ItemId.ToString(), *Outcome);
+		}
+		Finish(Done, Slot, ItemId, bSuccess, bSuperseded, Start, StartFrame, Outcome);
 	});
 	Instance->UpdateSkeletalMeshAsyncResult(Callback, /*bIgnoreCloseDist*/ true, /*bForceHighPriority*/ true);
 }
