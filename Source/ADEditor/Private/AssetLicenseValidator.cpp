@@ -1,0 +1,56 @@
+#include "AssetLicenseValidator.h"
+
+#include "AssetLicenseRules.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
+#include "Misc/DataValidation.h"
+#include "UObject/MetaData.h"
+#include "UObject/Package.h"
+
+#define LOCTEXT_NAMESPACE "AssetLicenseValidator"
+
+TMap<FString, FString> UAssetLicenseValidator::ReadRecord(const UObject* Asset)
+{
+	TMap<FString, FString> Record;
+	UPackage* Package = Asset ? Asset->GetPackage() : nullptr;
+	if (!Package)
+	{
+		return Record;
+	}
+	FMetaData& MetaData = Package->GetMetaData();
+	for (const TCHAR* Key : AssetLicense::AllKeys())
+	{
+		if (MetaData.HasValue(Asset, Key))
+		{
+			Record.Add(Key, MetaData.GetValue(Asset, Key));
+		}
+	}
+	return Record;
+}
+
+bool UAssetLicenseValidator::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InObject, FDataValidationContext& InContext) const
+{
+	if (!InObject || !InAssetData.PackageName.ToString().StartsWith(TEXT("/Game/AttiresDesire/")))
+	{
+		return false;
+	}
+	return InObject->IsA<USkeletalMesh>() || InObject->IsA<UStaticMesh>() || InObject->IsA<UTexture>();
+}
+
+EDataValidationResult UAssetLicenseValidator::ValidateLoadedAsset_Implementation(const FAssetData& InAssetData, UObject* InAsset, FDataValidationContext& Context)
+{
+	const TArray<FString> Problems = AssetLicense::Check(ReadRecord(InAsset));
+	if (Problems.IsEmpty())
+	{
+		AssetPasses(InAsset);
+		return EDataValidationResult::Valid;
+	}
+	for (const FString& Problem : Problems)
+	{
+		AssetFails(InAsset, FText::Format(LOCTEXT("LicenseProblem", "License record (FR-133): {0}"), FText::FromString(Problem)));
+	}
+	return EDataValidationResult::Invalid;
+}
+
+#undef LOCTEXT_NAMESPACE

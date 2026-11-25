@@ -1,4 +1,7 @@
 #include "CreatorCameraRig.h"
+#include "CreatorCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "CreatorGameMode.h"
 #include "CreatorStageActors.h"
 #include "Engine/DirectionalLight.h"
@@ -97,7 +100,9 @@ void FCreatorStageSpec::Define()
 				return;
 			}
 
-			int32 DirectionalLights = 0, OtherLights = 0, Backdrops = 0, Subjects = 0, UnboundPostProcess = 0;
+			int32 DirectionalLights = 0, OtherLights = 0, Backdrops = 0, Subjects = 0, UnboundPostProcess = 0, Placeholders = 0;
+			bool bHasCharacter = false;
+			const USkeletalMesh* BodyMesh = nullptr;
 			for (const AActor* Actor : Map->PersistentLevel->Actors)
 			{
 				if (!Actor) { continue; }
@@ -105,12 +110,21 @@ void FCreatorStageSpec::Define()
 				else if (Actor->IsA<ALight>()) { ++OtherLights; }
 				if (Actor->IsA<ACreatorBackdrop>()) { ++Backdrops; }
 				if (Actor->ActorHasTag(ACreatorCameraRig::DefaultSubjectTag)) { ++Subjects; }
+				if (const ACreatorCharacter* Character = Cast<ACreatorCharacter>(Actor))
+				{
+					BodyMesh = Character->GetBodyMesh() ? Character->GetBodyMesh()->GetSkeletalMeshAsset() : nullptr;
+					bHasCharacter = true;
+				}
+				if (Actor->IsA<ACreatorPlaceholderMannequin>()) { ++Placeholders; }
 				if (const APostProcessVolume* PPV = Cast<APostProcessVolume>(Actor)) { UnboundPostProcess += PPV->bUnbound ? 1 : 0; }
 			}
 			TestEqual(TEXT("Key light (directional)"), DirectionalLights, 1);
 			TestTrue(TEXT("Fill and rim lights"), OtherLights >= 2);
 			TestEqual(TEXT("Backdrop"), Backdrops, 1);
 			TestEqual(TEXT("One subject"), Subjects, 1);
+			TestTrue(TEXT("Subject is the creator character"), bHasCharacter);
+			TestEqual(TEXT("Placeholder mannequin replaced"), Placeholders, 0);
+			TestTrue(TEXT("Character shows SK_BodyA"), BodyMesh && BodyMesh->GetName() == TEXT("SK_BodyA"));
 			TestEqual(TEXT("Unbound post process volume"), UnboundPostProcess, 1);
 
 			const AWorldSettings* Settings = Map->GetWorldSettings();
