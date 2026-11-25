@@ -103,6 +103,12 @@ namespace CreatorOrbit
 	/** Raises the elevation just enough that the camera stays MinCameraHeight above the subject's feet. */
 	ADGAME_API void KeepAboveFloor(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject);
 
+	/**
+	 * Keeps the view relative to a subject whose size changed (body sliders): focus offset from the
+	 * feet and distance scale with the height ratio New/Old, then all limits apply for New.
+	 */
+	ADGAME_API void Rescale(FCreatorOrbitState& State, const FCreatorSubjectFrame& Old, const FCreatorSubjectFrame& New, const FCreatorOrbitLimits& Limits);
+
 	/** Applies all limits: elevation, distance, focus inside the subject's bounds, camera above the floor. */
 	ADGAME_API void Clamp(FCreatorOrbitState& State, const FCreatorOrbitLimits& Limits, const FCreatorSubjectFrame& Subject);
 

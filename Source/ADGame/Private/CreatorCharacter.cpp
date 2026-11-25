@@ -1,10 +1,12 @@
 #include "CreatorCharacter.h"
 
 #include "ADGameLog.h"
+#include "BodyAnimInstance.h"
 #include "BodySliders.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CreatorCameraRig.h"
 #include "Engine/DataTable.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -22,8 +24,14 @@ ACreatorCharacter::ACreatorCharacter()
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Body->SetGenerateOverlapEvents(false);
 	Body->SetCanEverAffectNavigation(false);
-	// Morph targets move vertices beyond the reference-pose bounds (height slider).
-	Body->SetBoundsScale(1.25f);
+	// Bone-scale sliders (height) run in this anim instance; animation and leader-pose clothing follow.
+	Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	Body->AnimClass = UBodyAnimInstance::StaticClass();
+#if WITH_EDITORONLY_DATA
+	Body->SetUpdateAnimationInEditor(true); // show slider bone scales in the editor viewport too
+#endif
+	// Weight/chest morphs move vertices a few cm beyond the reference-pose bounds.
+	Body->SetBoundsScale(1.1f);
 }
 
 void ACreatorCharacter::OnConstruction(const FTransform& Transform)
@@ -56,6 +64,7 @@ bool ACreatorCharacter::SetBodySlider(FName SliderId, float V)
 		return false;
 	}
 	BodySliderValues.Add(SliderId, Clamped);
+	OnBodyChanged.Broadcast(this);
 	return true;
 }
 
@@ -67,6 +76,13 @@ float ACreatorCharacter::GetBodySlider(FName SliderId) const
 	}
 	const FBodySliderRow* Row = BodySliders ? BodySliders->FindRow<FBodySliderRow>(SliderId, TEXT("GetBodySlider"), false) : nullptr;
 	return Row ? Row->DefaultValue : 0.5f;
+}
+
+void ACreatorCharacter::SetBody(USkeletalMesh* Mesh, UDataTable* Sliders)
+{
+	BodySliders = Sliders;
+	Body->SetSkeletalMeshAsset(Mesh);
+	ApplyBodySliders();
 }
 
 void ACreatorCharacter::ResetBodySliders()
@@ -90,6 +106,26 @@ void ACreatorCharacter::ApplyBodySliders()
 			BodySliders::Apply(Body, *Row, Stored ? *Stored : Row->DefaultValue);
 		}
 	}
+	OnBodyChanged.Broadcast(this);
+}
+
+FBox ACreatorCharacter::GetBodyBounds() const
+{
+	const USkeletalMesh* Mesh = Body ? Body->GetSkeletalMeshAsset() : nullptr;
+	if (!Mesh)
+	{
+		FVector Origin, Extent;
+		GetActorBounds(false, Origin, Extent);
+		return FBox(Origin - Extent, Origin + Extent);
+	}
+
+	float RootScale = 1.f;
+	if (const UBodyAnimInstance* Anim = Cast<UBodyAnimInstance>(Body->GetAnimInstance()))
+	{
+		RootScale = Anim->GetBoneScale(Mesh->GetRefSkeleton().GetBoneName(0));
+	}
+	const FBox Local = Mesh->GetImportedBounds().GetBox();
+	return FBox(Local.Min * RootScale, Local.Max * RootScale).TransformBy(Body->GetComponentTransform());
 }
 
 // --- ad.Body console command (M0 debug control) ------------------------------------------------

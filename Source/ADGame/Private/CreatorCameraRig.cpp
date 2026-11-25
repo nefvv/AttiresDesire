@@ -2,6 +2,7 @@
 
 #include "ADGameLog.h"
 #include "Camera/CameraComponent.h"
+#include "CreatorCharacter.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -53,26 +54,75 @@ void ACreatorCameraRig::BeginPlay()
 	SetSubject(Found);
 }
 
+void ACreatorCameraRig::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	UnbindSubject();
+	Super::EndPlay(EndPlayReason);
+}
+
 void ACreatorCameraRig::SetSubject(AActor* InSubject)
 {
+	UnbindSubject();
 	Subject = InSubject;
+	bHasSubjectFrame = false; // a new subject gets a fresh preset, not a rescaled view
+	if (ACreatorCharacter* Character = Cast<ACreatorCharacter>(Subject))
+	{
+		BodyChangedHandle = Character->OnBodyChanged.AddUObject(this, &ACreatorCameraRig::HandleSubjectBodyChanged);
+	}
 	RefreshSubjectFrame();
 	ApplyPreset(LastPreset, /*bInstant*/ true);
 }
 
+void ACreatorCameraRig::UnbindSubject()
+{
+	if (ACreatorCharacter* Character = Cast<ACreatorCharacter>(Subject))
+	{
+		Character->OnBodyChanged.Remove(BodyChangedHandle);
+	}
+	BodyChangedHandle.Reset();
+}
+
+void ACreatorCameraRig::HandleSubjectBodyChanged(ACreatorCharacter* Character)
+{
+	RefreshSubjectFrame();
+}
+
+FCreatorSubjectFrame ACreatorCameraRig::ComputeSubjectFrame() const
+{
+	if (!Subject)
+	{
+		return FCreatorSubjectFrame();
+	}
+	const float Yaw = Subject->GetActorRotation().Yaw;
+	if (const ACreatorCharacter* Character = Cast<ACreatorCharacter>(Subject))
+	{
+		// The body's current size, not the (inflated) render bounds.
+		const FBox Box = Character->GetBodyBounds();
+		return FCreatorSubjectFrame::FromBounds(Box.GetCenter(), Box.GetExtent(), Yaw);
+	}
+	FVector Origin, Extent;
+	Subject->GetActorBounds(/*bOnlyCollidingComponents*/ false, Origin, Extent, /*bIncludeFromChildActors*/ true);
+	return FCreatorSubjectFrame::FromBounds(Origin, Extent, Yaw);
+}
+
 void ACreatorCameraRig::RefreshSubjectFrame()
 {
-	if (Subject)
+	const FCreatorSubjectFrame NewFrame = ComputeSubjectFrame();
+	if (bHasSubjectFrame)
 	{
-		FVector Origin, Extent;
-		Subject->GetActorBounds(/*bOnlyCollidingComponents*/ false, Origin, Extent, /*bIncludeFromChildActors*/ true);
-		SubjectFrame = FCreatorSubjectFrame::FromBounds(Origin, Extent, Subject->GetActorRotation().Yaw);
+		CreatorOrbit::Rescale(State, SubjectFrame, NewFrame, Limits);
+		if (bBlending)
+		{
+			CreatorOrbit::Rescale(BlendFrom, SubjectFrame, NewFrame, Limits);
+			CreatorOrbit::Rescale(BlendTo, SubjectFrame, NewFrame, Limits);
+		}
 	}
 	else
 	{
-		SubjectFrame = FCreatorSubjectFrame();
+		CreatorOrbit::Clamp(State, Limits, NewFrame);
 	}
-	CreatorOrbit::Clamp(State, Limits, SubjectFrame);
+	SubjectFrame = NewFrame;
+	bHasSubjectFrame = true;
 	ApplyStateToCamera();
 }
 
