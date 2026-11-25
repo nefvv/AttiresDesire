@@ -74,4 +74,11 @@ namespace BodySliders
 	 * mesh lacks the morphs/bones, or a BoneScale row has no UBodyAnimInstance to write to.
 	 */
 	ADCHARACTER_API bool Apply(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V);
+
+	/**
+	 * For item meshes (leader-pose fallback): sets the morph weights of a MorphTargets row for the
+	 * morphs Mesh has. Items only carry the body morphs that move them (e.g. hair has no chest
+	 * morph), so missing morphs are no error here. Returns the number of morphs set.
+	 */
+	ADCHARACTER_API int32 ApplyItemMorphs(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V);
 }

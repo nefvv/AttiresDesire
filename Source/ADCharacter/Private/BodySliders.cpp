@@ -64,6 +64,28 @@ namespace BodySliders
 		return true;
 	}
 
+	int32 ApplyItemMorphs(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V)
+	{
+		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset || Row.Driver != EBodySliderDriver::MorphTargets)
+		{
+			return 0;
+		}
+		const FVector2f Weights = MorphWeights(V);
+		int32 Set = 0;
+		if (Asset->FindMorphTarget(Row.MinMorph))
+		{
+			Mesh->SetMorphTarget(Row.MinMorph, Weights.X);
+			++Set;
+		}
+		if (Asset->FindMorphTarget(Row.MaxMorph))
+		{
+			Mesh->SetMorphTarget(Row.MaxMorph, Weights.Y);
+			++Set;
+		}
+		return Set;
+	}
+
 	bool Apply(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V)
 	{
 		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
