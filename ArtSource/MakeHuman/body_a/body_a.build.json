@@ -1,0 +1,62 @@
+{
+  "asset": "body_a",
+  "source": "MakeHuman base mesh, macro targets, game_engine rig and weights (CC0-1.0) via MPFB",
+  "blender_version": "5.3.0",
+  "mpfb_version": "2.0.18",
+  "neutral_macros": {
+    "gender": 0.0,
+    "age": 0.5,
+    "muscle": 0.5,
+    "weight": 0.5,
+    "proportions": 0.5,
+    "height": 0.5,
+    "cupsize": 0.5,
+    "firmness": 0.5
+  },
+  "sliders": {
+    "weight": {
+      "macro": "weight",
+      "macro_at_min": 0.0,
+      "macro_at_max": 1.0,
+      "regrounded": false
+    },
+    "chest": {
+      "macro": "cupsize",
+      "macro_at_min": 0.0,
+      "macro_at_max": 1.0,
+      "regrounded": false
+    },
+    "height": {
+      "macro": "height",
+      "macro_at_min": 0.3,
+      "macro_at_max": 0.65,
+      "regrounded": true
+    }
+  },
+  "rig": "game_engine",
+  "underwear_landmarks_m": {
+    "crotch_z": 0.7354,
+    "pelvis_z": 0.8261,
+    "bust_z": 1.1346
+  },
+  "stats": {
+    "vertices": 13524,
+    "triangles": 27036,
+    "triangles_per_section": {
+      "M_BodyA_Skin": 25440,
+      "M_BodyA_Underwear": 1316,
+      "M_BodyA_Eyes": 280
+    },
+    "sections": 3,
+    "bones": 53,
+    "height_m": 1.5912,
+    "shape_keys": [
+      "weight_min",
+      "weight_max",
+      "chest_min",
+      "chest_max",
+      "height_min",
+      "height_max"
+    ]
+  }
+}
