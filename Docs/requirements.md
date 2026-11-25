@@ -20,7 +20,7 @@ The **character creator is the core of the product**. Everything else (stories, 
 ## 2. Goals and non-goals
 
 ### Goals
-- G1: A character creator that feels good to use: instant feedback, no lag, attractive anime look.
+- G1: A character creator that feels good to use: instant feedback, no lag, attractive anime look. Editing is **direct**: the player clicks the part of the character they want to change, the camera moves to it and the matching options open (genre reference: life-sim character creators), with far more options and finer control than typical creators.
 - G2: A story prompt turns creating into a creative challenge ("how would *this* person look?").
 - G3: Seeing and rating other people's interpretations of the same story is fun.
 - G4: A PC game (Windows) with all community features (gallery, voting, comments, leaderboard, story submissions) inside the game. A web gallery with share links follows after MVP.
@@ -70,6 +70,9 @@ Milestones are defined in `spec.md` §13 (M0 tech spike → M4 closed beta → M
 | FR-007 | The character can be shown in a few preset poses / idle animations (at least 1 idle in M1, 3 poses in MVP). | Should | M1 (1 idle) / M3 (3 poses) |
 | FR-008 | Background and lighting presets for viewing (at least 3). | Could | M4 |
 | FR-009 | The creator works fully offline with local save (no account needed to create). | Must | M1 |
+| FR-010 | **Click-to-edit**: hovering over the character highlights the body region under the cursor (at least head/face, hair, torso, arms/hands, hips/legs, feet). Clicking it moves the camera to frame that region (animated, ≤ 400 ms) and opens the matching category in the panel (e.g. face → face options). Escape / clicking the background returns to the full-body view. The category tabs remain as an alternative way in. | Must | M1 |
+| FR-011 | Keyboard / gamepad equivalent for FR-010: cycle through body regions and confirm, with the same camera move and panel change. | Should | M1 |
+| FR-012 | **Direct manipulation**: dragging on a selected region changes its main shape sliders (e.g. drag the waist sideways → waist width, drag the nose up/down → nose height), with the matching slider moving along. | Could | M3 |
 
 ### 5.2 Character creator — customization categories
 
