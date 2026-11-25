@@ -62,7 +62,7 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 | Backend access from Unreal | Own `ADBackend` module on `FHttpModule` + `Json` (no official Supabase Unreal SDK) | Small surface: auth, REST, storage, functions |
 | Schema | JSON Schema file `Schema/character.schema.json` (source of truth) + shared fixtures | Used by C++ tests and the TypeScript edge function |
 | Version control | Git + Git LFS (lockable `.uasset` / `.umap`) | Binary assets can't be merged; locking prevents conflicts |
-| AI tooling | Claude Code + **Unreal MCP** plugin (Epic), Meshy plugin | Editor automation, asset import |
+| AI tooling | Claude Code + **Unreal MCP** plugin (Epic, plugin name `ModelContextProtocol`, Experimental in 5.8; MCP server in the editor), Meshy plugin. Not needed: `MCPClientToolset` (the reverse direction) | Editor automation, asset import |
 | Crash reporting | Sentry (EU region) Unreal SDK or BugSplat, decided in M4 | Crash dumps from testers |
 | Distribution | itch.io / Steam Playtest for closed beta, Steam for release (M5) | |
 
