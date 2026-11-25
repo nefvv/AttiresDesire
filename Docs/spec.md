@@ -1,0 +1,795 @@
+# Technical Specification — Attire's Desire
+
+| | |
+|---|---|
+| Status | Draft v0.4 — **Unreal Engine version** (replaces the web/Three.js version v0.2; reviewed 2026-11-25) |
+| Implements | [`requirements.md`](./requirements.md) |
+| Agent rules | [`../CLAUDE.md`](../CLAUDE.md) |
+
+This document describes **how** the requirements are built. Requirement IDs (`FR-xxx`, `NFR-xxx`) refer to `requirements.md`. If you change a decision here, update the **Decision log** (§15).
+
+Items marked **[verify in M0]** depend on engine features whose exact behavior has to be confirmed in the tech spike before building on them.
+
+---
+
+## 1. Architecture overview
+
+```
+┌──────────────────── Windows PC: Unreal Engine 5.8 game ─────────────────────┐
+│                                                                             │
+│  ADUI (CommonUI / UMG)            ADGame (game mode, flow, camera)          │
+│   ├─ Creator screens               │                                        │
+│   ├─ Gallery / Detail / Leaderboard│                                        │
+│   ├─ Stories / Suggestions / Login │                                        │
+│   └─ Moderator panel (role-gated)  │                                        │
+│        │ edits                     ▼                                        │
+│        ▼                     ADCharacter                                    │
+│  ADCore: FCharacterData ───► ├─ UCharacterAssembler (Mutable instance)      │
+│   (USTRUCT, JSON, validation,├─ Item catalog (UItemDefinition data assets)  │
+│    migrations)               ├─ Toon materials, decals, camera presets      │
+│        │                     └─ Thumbnail capture (SceneCapture2D)          │
+│        ▼                                                                    │
+│  ADBackend: HTTP client (FHttpModule) → Supabase Auth / REST / Storage      │
+└───────────────────────────────────┬─────────────────────────────────────────┘
+                                    │ HTTPS (JSON)
+┌───────────────────────── Supabase (EU, Frankfurt) ──────────────────────────┐
+│ Auth (email OTP, OAuth) │ Postgres + RLS │ Storage (thumbnails)            │
+│ Edge Functions (publish-character, …) │ pg_cron (leaderboards, cleanup)     │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Key principles**
+1. **`FCharacterData` (JSON) is the single source of truth.** UI edits it, the character system renders it, the server stores it. Meshes are never uploaded. (FR-062)
+2. **Character logic lives in C++ modules**, independent of UI (NFR-060). Blueprints are thin: layout, animation, visual tuning.
+3. **Data-driven items.** Adding an item = asset + `UItemDefinition` data asset. No code change (NFR-061).
+4. **Fast path for small changes.** Colors and sliders only update material parameters and morph weights; only item swaps trigger a Mutable rebuild (§5.3).
+5. **Vanilla engine.** Use the launcher build of Unreal Engine 5.8, no engine source changes. This keeps plugins (Mutable, Meshy, Unreal MCP) and updates simple.
+6. **Community features are in the game first** (FR-070 ff.). A web gallery on the same backend comes later (M5).
+
+## 2. Technology choices
+
+| Area | Choice | Why |
+|---|---|---|
+| Engine | Unreal Engine 5.8 (launcher build) | Visual quality, native performance, Mutable for character customization |
+| Character customization | **Mutable** (Customizable Objects plugin, Epic) | Built for character creators: mesh/texture merging, body-hiding under clothes, parameters [verify in M0: plugin status, morph and reshape behavior] |
+| Fallback | Skeletal mesh merge + Leader Pose + morph targets | If Mutable doesn't meet the latency/quality bar |
+| Language | C++ (core), Blueprints (UI layout, glue), Python editor scripts (asset automation) | Agents work best with text code; Python editor scripting automates asset setup |
+| UI | CommonUI + UMG (C++ base widgets, Blueprint layouts) | Mouse/keyboard and gamepad from the start |
+| Toon look | Custom toon material functions + post-process (outline), no engine shading-model changes | Keeps vanilla engine [approach chosen in M0, §6] |
+| Base body | **MakeHuman** base mesh + targets (CC0) via **MPFB2** in Blender, plus own anime head | Clean, animation-ready body with hundreds of shape targets, no license obligations |
+| Asset sources | MakeHuman (CC0), open-source (CC0/CC-BY), Meshy (AI-generated), VRoid, later commissioned | See §10 |
+| Backend | Supabase (Postgres, Auth, Storage, Edge Functions, pg_cron), EU region | Unchanged from the web version |
+| Backend access from Unreal | Own `ADBackend` module on `FHttpModule` + `Json` (no official Supabase Unreal SDK) | Small surface: auth, REST, storage, functions |
+| Schema | JSON Schema file `Schema/character.schema.json` (source of truth) + shared fixtures | Used by C++ tests and the TypeScript edge function |
+| Version control | Git + Git LFS (lockable `.uasset` / `.umap`) | Binary assets can't be merged; locking prevents conflicts |
+| AI tooling | Claude Code + **Unreal MCP** plugin (Epic), Meshy plugin | Editor automation, asset import |
+| Crash reporting | Sentry (EU region) Unreal SDK or BugSplat, decided in M4 | Crash dumps from testers |
+| Distribution | itch.io / Steam Playtest for closed beta, Steam for release (M5) | |
+
+## 3. Repository layout
+
+```
+/
+├─ AttiresDesire.uproject
+├─ CLAUDE.md                      (agent rules, read automatically by Claude Code)
+├─ .gitattributes                 (LFS + lockable for *.uasset, *.umap, *.fbx, *.blend, *.png …)
+├─ Config/                        DefaultEngine.ini, DefaultGame.ini, Scalability, Localization
+│  └─ WordFilter/                 word lists EN + DE (source for client and server filter, §12)
+├─ Plugins/                       project plugins only (never engine plugins)
+├─ Source/
+│  ├─ AttiresDesire/              primary game module (thin)
+│  ├─ ADCore/                     FCharacterData, JSON, validation, migrations, word filter, config
+│  ├─ ADCharacter/                assembler (Mutable), item catalog, materials, decals, camera, thumbnails
+│  ├─ ADBackend/                  Supabase client: auth, REST, storage, functions, rate-limit handling
+│  ├─ ADUI/                       CommonUI base widgets, view models, screen flow
+│  ├─ ADGame/                     game mode, player controller, creator stage, input
+│  └─ ADEditor/                   (editor-only) validators, catalog/credits export, import helpers
+│     (tests live in each module under Private/Tests/)
+├─ Content/AttiresDesire/
+│  ├─ Characters/Base/            base body, head, skeleton, physics asset, CO_Character (Mutable)
+│  ├─ Items/<Slot>/<ItemId>/      meshes, textures, materials, DA_<ItemId> (UItemDefinition)
+│  ├─ Materials/Toon/             master materials, material functions, MPC
+│  ├─ Decals/                     make-up and face detail masks
+│  ├─ Animations/                 idle, poses
+│  ├─ UI/                         widget Blueprints, styles, icons
+│  ├─ Maps/                       L_MainMenu, L_CreatorStage, L_PerfTest, L_Thumbnail
+│  └─ Data/                       data tables, catalog config, localization
+├─ Schema/
+│  ├─ character.schema.json       source of truth for CharacterData
+│  └─ fixtures/                   valid/invalid examples per schema version (used by C++ + TS tests)
+├─ Backend/supabase/
+│  ├─ migrations/                 SQL migrations (only way to change the DB)
+│  ├─ functions/publish-character/
+│  └─ seed.sql
+├─ ArtSource/                     .blend, MPFB2 projects, VRoid files, Meshy downloads (Git LFS)
+│  └─ licenses/                   saved terms, licenses, contracts (FR-133)
+├─ Scripts/
+│  ├─ Editor/                     Unreal Python editor scripts (import, setup, batch operations)
+│  ├─ build.ps1, test.ps1, validate.ps1, package.ps1, perf.ps1
+│  └─ ci/
+└─ Docs/
+   ├─ requirements.md, spec.md
+   └─ art-style-guide.md          (created in M0)
+```
+
+---
+
+## 4. Data model — CharacterData
+
+`Schema/character.schema.json` is the contract. In C++ it is mirrored by `USTRUCT FCharacterData` (ADCore) and serialized with `FJsonObjectConverter` plus custom handling for versioning. Example (schema version 1):
+
+```jsonc
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.01-1",       // item catalog the character was made with
+  "base": "body_a",                        // FR-020: only body_a until M5
+  "body": {                                // normalized 0..1, default 0.5 → MakeHuman targets (§5.2)
+    "height": 0.5, "headSize": 0.5, "shoulders": 0.5, "chest": 0.5,
+    "waist": 0.5, "hips": 0.5, "armLength": 0.5, "legLength": 0.5,
+    "weight": 0.5, "muscle": 0.5
+  },
+  "skin": { "tone": "#F2C9A9" },
+  "face": {
+    "eyes":   { "shape": "eyes_02", "irisLeft": "#3A7BD5", "irisRight": "#3A7BD5" },
+    "brows":  { "style": "brows_01", "color": "#3B2A20" },
+    "mouth":  { "style": "mouth_01" },
+    "sliders": { "eyeSize": 0.5, "eyeSpacing": 0.5, "jaw": 0.5 },
+    "details": [ { "id": "freckles_01", "opacity": 0.6 } ]
+  },
+  "hair": { "style": "hair_03", "color": "#2B1B17", "highlight": "#7A4A3A" },
+  "outfit": {
+    "top":       { "id": "top_hoodie_01", "colors": ["#222222", "#FFFFFF"] },
+    "bottom":    { "id": "bottom_jeans_01", "colors": ["#2F4A6D"] },
+    "fullBody":  null,
+    "outerwear": null,
+    "legwear":   null,
+    "shoes":     { "id": "shoes_sneaker_01", "colors": ["#FFFFFF", "#D33F49"] }
+  },
+  "accessories": [ { "id": "glasses_round_01", "colors": ["#C9A227"] } ],
+  "makeup": {
+    "lipstick":  { "style": "lip_01", "color": "#B0444F", "opacity": 0.7 },
+    "blush":     null,
+    "eyeshadow": { "style": "shadow_02", "color": "#7D5BA6", "opacity": 0.5 },
+    "eyeliner":  null
+  },
+  "pose": "idle_01"
+}
+```
+
+### 4.1 Validation rules (client and server)
+- All IDs exist in the item catalog of `catalogVersion` (or a newer one) and fit `base` and their slot. This includes eye/brow/mouth shapes, make-up styles, face details and poses: they are all catalog entries with their own slot (§5.4).
+- Colors `#RRGGBB` in **sRGB**; the assembler converts to linear before setting material parameters. Sliders and opacity `0 ≤ x ≤ 1`; `colors` length = item's color region count.
+- `fullBody` set ⇒ `top` and `bottom` are `null`. Accessories: max 1 per accessory slot (head, face, ears, neck, wrist, hand, waist, back), so at most 8. Face details: max 8.
+- Max serialized size 8 KB.
+
+### 4.1a Loading data the client doesn't fully know
+- **Unknown item ID** (e.g. a gallery character made with a newer catalog): the slot's fallback item is used and the character still loads (NFR-031).
+- **Newer `schemaVersion`** than the client supports: the character is not shown in 3D; the detail view shows the thumbnail and an "update the game" message. Never crash, never down-migrate.
+
+### 4.2 Versioning and migrations (NFR-030, NFR-031)
+- Migrations `vN → vN+1` in `ADCore/Private/Migrations/` (C++) and mirrored in the edge function (TS). Both are tested against the same fixtures in `Schema/fixtures/`.
+- Load = parse → migrate step by step → validate. The DB keeps the original JSON plus `schema_version`.
+- Retired items: the catalog keeps retired IDs with `replacedBy`; the assembler substitutes them silently.
+
+### 4.3 Local storage (FR-009, FR-060)
+- Drafts are JSON files in `<FPaths::ProjectSavedDir()>/Characters/<uuid>.json` (packaged game: `%LOCALAPPDATA%/AttiresDesire/Saved/`; editor: the project's `Saved/`), auto-saved every 10 s when dirty.
+- Export / import: file dialog to any `.json` file. Imported files go through the same parse → migrate → validate path as everything else.
+- Share code (FR-073): published characters are identified by a short code: 8 random characters of Crockford base32 (40 bits, no `I L O U`), shown as `AD-XXXX-XXXX` (e.g. `AD-7K3Q-M2XA`). Generated server-side; on a unique-constraint collision a new code is drawn. Input is case-insensitive and ignores the `AD-` prefix and dashes. Entering it in-game opens the character.
+
+---
+
+## 5. Character system (`ADCharacter`)
+
+### 5.1 Public C++ API (simplified)
+
+```cpp
+UCLASS()
+class ADCHARACTER_API UCharacterAssembler : public UObject
+{
+    GENERATED_BODY()
+public:
+    void Initialize(USkeletalMeshComponent* Target, UItemCatalog* Catalog);
+    void Load(const FCharacterData& Data, FOnAssembled OnDone);   // full build
+    void Apply(const FCharacterData& Next);                        // diff → minimal work (§5.3)
+    void Preload(const TArray<FName>& ItemIds);                   // async load on hover/focus
+    void SetPose(FName PoseId);
+    FCharacterStats GetStats() const;                              // tris, sections, texture memory
+};
+
+UCLASS()
+class ADCHARACTER_API UThumbnailCapture : public UObject
+{
+    GENERATED_BODY()
+public:
+    void Capture(const FCharacterData& Data, FOnThumbnailReady OnDone); // 512×768 PNG, transparent
+};
+```
+
+Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`).
+
+### 5.2 Base body and body shape (FR-020, FR-021, FR-030)
+- **Base body** = MakeHuman base mesh exported from Blender with MPFB2, using MPFB2's game-engine rig [verify in M0: bone naming vs. UE retargeting], plus an **own anime head** joined at a neck seam (same skin material, matched normals at the seam).
+- **Slider mapping**: each slider maps to one or more MakeHuman targets exported as shape keys → Unreal morph targets. Slider `v ∈ [0,1]` drives `<name>_min` with weight `max(0, 1 − 2v)` and `<name>_max` with `max(0, 2v − 1)`; 0.5 = neutral. The mapping table (`DT_BodySliders`) lives in a data table, not in code.
+  - MakeHuman's macro modifiers (weight, muscle, proportions) blend several targets non-linearly. Exporting each extreme as a delta from the neutral body and adding them linearly is an approximation; check combined extremes (e.g. max weight + max muscle) for artifacts [verify in M0].
+- **Default underwear** (FR-125) is part of the base body (texture or non-removable mesh section). Body-hiding regions never remove it.
+- **Proportions** (height, head size, limb length) can be done with targets or bone scaling; choose per slider in M0 based on how clothing follows.
+- **Clothing follows the body** with one of two approaches, decided in M0 [verify in M0]:
+  1. Mutable mesh reshape / morph features that fit clothing to the morphed body, or
+  2. every clothing item carries the same morph targets as the body (transferred from the body in Blender, fixed by hand).
+- **Body hiding**: body regions under clothing are removed (Mutable remove-mesh / layout blocks, or masked sections in the fallback) to prevent skin poking through and to save GPU time. Each item lists `HidesBodyRegions`.
+- Slider ranges are limited to what all catalog items can follow. `L_ClippingCheck` (editor utility) renders every item at each slider's 0 and 1 and saves screenshots.
+
+### 5.3 Change → action table (FR-003)
+
+| Change | Action | Target latency |
+|---|---|---|
+| Color (skin, hair, iris, item region) | Set material parameter on the generated material instance | same frame |
+| Body / face slider | Set morph target weights directly while dragging; commit to Mutable (if needed) when released [verify in M0] | same frame while dragging, ≤ 150 ms on release |
+| Make-up / face detail | Update decal layer parameters (mask texture, color, opacity) | ≤ 1 frame (parameters) / ≤ 100 ms (layer change) |
+| Item swap (loaded) | Change Mutable parameter → async rebuild | ≤ 250 ms |
+| Item swap (not loaded) | Async load (`FStreamableManager`) + rebuild, spinner on tile | ≤ 500 ms on SSD |
+| Base body change (M5) | Full rebuild | ≤ 2 s |
+
+Mutable rebuilds run asynchronously; the previous result stays visible until the new one is ready, so the UI never freezes.
+
+### 5.4 Item catalog (NFR-061)
+
+```cpp
+UCLASS()
+class ADCHARACTER_API UItemDefinition : public UPrimaryDataAsset
+{
+    GENERATED_BODY()
+public:
+    UPROPERTY(EditDefaultsOnly) FName ItemId;                 // e.g. top_hoodie_01 (stable, never reused)
+    UPROPERTY(EditDefaultsOnly) EItemSlot Slot;               // Top, Bottom, FullBody, Outerwear, Legwear, Shoes, Hair, Accessory, Eyes, Brows, Mouth,
+                                                              // Lipstick, Blush, Eyeshadow, Eyeliner, FaceDetail, Pose
+    UPROPERTY(EditDefaultsOnly) EAccessorySlot AccessorySlot; // for accessories
+    UPROPERTY(EditDefaultsOnly) TArray<FName> CompatibleBases;// FR-031
+    UPROPERTY(EditDefaultsOnly) TSoftObjectPtr<UObject> MutableOption; // or mesh for fallback path
+    UPROPERTY(EditDefaultsOnly) TSoftObjectPtr<UTexture2D> Thumbnail;
+    UPROPERTY(EditDefaultsOnly) TArray<FColorRegion> ColorRegions;     // name + default color (1–3)
+    UPROPERTY(EditDefaultsOnly) TArray<FName> HidesBodyRegions;
+    UPROPERTY(EditDefaultsOnly) TArray<FName> Tags;
+    UPROPERTY(EditDefaultsOnly) FAssetLicense License;        // FR-133–FR-135, §10.3
+    UPROPERTY(EditDefaultsOnly) bool bRetired = false;
+    UPROPERTY(EditDefaultsOnly) FName ReplacedBy;
+};
+```
+
+- Items are discovered through the **Asset Manager** (primary asset type `Item`).
+- Each slot has one **fallback item** (catalog config) used for retired-without-replacement or unknown IDs (§4.1a). Slots that may be empty (`null` in the JSON) fall back to empty.
+- `ADEditor` exports `ItemCatalog.json` (IDs, slots, bases, color region counts, retired map) with every build. The same file is uploaded to the backend for server-side validation (§9.3) and used to generate the **Credits** screen (FR-134).
+
+### 5.5 Thumbnails (FR-062)
+- `L_Thumbnail` sub-level (or an off-screen stage) with fixed camera, neutral pose and lighting; `USceneCaptureComponent2D` renders to a 512×768 render target with alpha.
+- Encoded as PNG via `IImageWrapper` (≤ 400 KB; JPEG fallback without alpha if larger). Same limits are enforced server-side (NFR-042).
+- The player's view is not affected.
+
+---
+
+## 6. Rendering and the "realistic-anime" look (NFR-010)
+
+### 6.1 Approach (decided in M0)
+Two candidates are prototyped in M0 on the same character, then one is chosen:
+
+| | A: Toon material functions (preferred start) | B: Post-process cel shading |
+|---|---|---|
+| How | Character materials compute a toon ramp from light direction (Material Parameter Collection), plus rim light and highlights; scene lit simply | Default lit materials, a post-process material quantizes lighting on pixels marked via Custom Depth/Stencil |
+| Pros | Full control per material (skin, hair, eyes), stable look | Fewer custom materials |
+| Cons | Lighting must be fed via MPC; shadows need care | Less control, artifacts with complex lighting |
+
+Common to both:
+- **Outlines**: inverted-hull outline mesh/material for the character (width in screen space, thinner on Low), or post-process edge detection on Custom Depth. Decided in M0. Inverted hull roughly doubles the character's draw calls (§7.3).
+- **Anti-aliasing**: temporal AA (TSR/TAA) can smear or shimmer thin outlines and hard toon edges. Compare TSR, TAA and forward shading + MSAA in M0 together with the outline approach (D16).
+- **Face shadows**: SDF face shadow texture (light direction → smooth anime face shadow), High preset.
+- **Hair**: anisotropic "angel ring" highlight + highlight color mask.
+- **Eyes**: layered (sclera, tinted iris, pupil, highlight that follows the camera slightly). Budget extra time; the eyes carry the anime look.
+- **Tinting**: textures are neutral/grayscale with RGB region masks; material parameters set the colors (one material per item, any color).
+- **Skin**: neutral base × skin tone parameter, warm shade color.
+
+### 6.2 Scene setup
+- The creator stage is a small, controlled scene: key directional light, fill, rim, simple backdrop. **Lumen off** (not needed for toon lighting), **Nanite off for skeletal meshes**, anti-aliasing per D16, subtle bloom, color grading LUT.
+- Shadows: Virtual Shadow Maps (UE5 default) vs. classic shadow maps. Classic maps are likely cheaper on minimum hardware and enough for one character [verify in M0].
+- Background/lighting presets (FR-008) are data assets swapping lights + backdrop.
+
+### 6.3 Quality presets (NFR-012)
+Mapped onto Unreal scalability groups (`Config/DefaultScalability.ini`) plus project settings:
+
+| | Low | Medium | High |
+|---|---|---|---|
+| Resolution scale | 75 % + TSR/TAA upscaling | 100 % | 100 % |
+| Textures | 1K | 2K | 2K |
+| Shadows | 1 dynamic, low res | soft, medium | soft, high |
+| Outlines | thin | yes | yes |
+| Hair / cloth physics | off | on | on |
+| SDF face shadows | off | on | on |
+| Post-processing | minimal | bloom + LUT | bloom + LUT |
+
+Auto-detect on first start via `UGameUserSettings::RunHardwareBenchmark()`, then lowered if average fps < 50 for 10 s.
+
+### 6.4 Rendering rules
+- Frame rate cap configurable (60 / 120 / unlimited), menu screens capped at 60.
+- No per-frame allocations or Blueprint Tick for character logic; character updates are event-driven.
+- Async loading for all item assets; no synchronous loads in gameplay code.
+
+---
+
+## 7. Performance budgets
+
+### 7.1 Target hardware (NFR-001)
+- **Recommended**: GTX 1660 Super / RTX 2060 class, 6-core CPU, 16 GB RAM, SSD → **60 fps at 1080p, High**.
+- **Minimum**: GTX 1060 6 GB, 4-core CPU, 8 GB RAM → **30 fps at 1080p, Low**.
+- Dev machine (RTX 5080) is far above target. **Until M4 it is the fps reference** (D25): 60 fps at 1080p High on it is the bar for M0–M3. Because it hides almost any cost, the per-character budgets (§7.3) and GPU / game-thread ms are measured and reported from M0 on. Recommended and minimum hardware are tested before the closed beta (M4 exit).
+
+### 7.2 Frame budget
+16.6 ms at 60 fps: ≤ 10 ms GPU, ≤ 6 ms game thread on recommended hardware (creator stage, one character).
+
+### 7.3 Per-character budget (NFR-005)
+
+| Metric | Budget |
+|---|---|
+| Triangles LOD0 | ≤ 100 k (incl. hair) |
+| Mesh sections after merge | ≤ 12 |
+| Draw calls (base pass, incl. outlines) | ≤ 24 |
+| Bones | ≤ 160 (body + face + hair/cloth chains) |
+| Texture memory | ≤ 400 MB (High), ≤ 150 MB (Low) |
+| LODs | LOD0, LOD1 (50 %) for detail view / gallery preview |
+
+### 7.4 Per-item triangle budgets
+
+| Slot | Triangles |
+|---|---|
+| Base body + head | ≤ 30 k |
+| Hair | ≤ 20 k |
+| Top / outerwear / full body | ≤ 15 k |
+| Bottom | ≤ 10 k |
+| Shoes (pair) | ≤ 6 k |
+| Legwear | ≤ 4 k |
+| Accessory | ≤ 4 k |
+
+The editor validator (§10.4) rejects items over budget. The per-item budgets can add up to more than the 100 k character budget (e.g. full outfit + 8 accessories), because body hiding removes covered body triangles and few characters use every slot. `perf.ps1` therefore also loads a **worst-case character** (heaviest item per slot + max accessories); if it exceeds §7.3, the per-item budgets get lowered.
+
+### 7.5 Other budgets
+- Install size ≤ 6 GB (MVP).
+- Cold start to main menu ≤ 10 s, main menu to usable creator ≤ 5 s on SSD (NFR-002).
+- Gallery: thumbnails only, max 2 live 3D characters on screen (detail view) (NFR-004).
+- Memory stable after 100 item swaps (NFR-006): checked by an automation test.
+
+### 7.6 Measuring
+- In-game stats overlay (`-debugstats` or dev menu): fps, `stat unit` values, character stats.
+- `L_PerfTest` map + `Scripts/perf.ps1`: runs a scripted sequence (load, 100 swaps, slider sweeps), records with CSV profiler, fails if budgets are exceeded. Run before every milestone exit.
+- Unreal Insights for deeper analysis.
+
+---
+
+## 8. UI (`ADUI`)
+
+### 8.1 Screens
+
+| Screen | Content | Auth |
+|---|---|---|
+| Main menu | Story of the Week, active stories, Free mode, Gallery, Suggested stories, Profile, Settings | – |
+| Creator | Viewport + category panel, story prompt card (story mode), undo/redo, camera presets, randomize, save, publish | publish: yes |
+| Story list | Active + archived stories with entry counts and preview thumbnails | – |
+| Story gallery | Thumbnail grid, sort New / Top, tab Leaderboard (week / all time) | – |
+| Character detail | Live 3D view, title, creator, description, like, comments, share code, report | like/comment: yes |
+| Suggested stories | Approved submissions, upvote, submit form | yes |
+| Profile | User's characters, total likes | – |
+| Login | Email + 6-digit code, OAuth button | – |
+| Settings | Graphics (quality preset, resolution, fps cap), language, account (username, delete account, export data), legal (privacy, terms, Impressum), credits | partly |
+| Moderator panel | Report queue, submission queue, actions (role `mod`/`admin` only) | mod |
+
+### 8.2 Creator layout
+- Viewport left (~65 %), category tabs + panel right. Story prompt as a collapsible card. Camera preset buttons and undo/redo overlaid on the viewport.
+- Categories: Body · Skin · Face · Eyes · Hair · Outfit · Accessories · Make-up · Pose.
+- Shared widgets (C++ base + Blueprint style): `UADSlider` (value field + reset), `UADColorPicker` (swatches + HSV + recent), `UADItemGrid` (virtualized `UListView`/`UTileView`, async thumbnails, keyboard/gamepad navigation), `UADCategoryTabs`.
+- Gamepad support through CommonUI input routing (Should).
+
+### 8.3 State
+- `UCreatorViewModel` (C++, `UObject`) owns the current `FCharacterData`, undo/redo history (slider drags coalesced into one step) and dirty flag, and calls `UCharacterAssembler::Apply()`.
+- Widgets bind to the view model (UMG ViewModel plugin / MVVM, or plain delegates). Decided at the start of M1 (D21); M0 has no real UI.
+
+### 8.4 User text (NFR-041)
+All user-generated text is shown in plain `UTextBlock`/`URichTextBlock` **without rich-text decorators** for user content; no markup is parsed from user strings.
+
+---
+
+## 9. Backend (Supabase)
+
+The database design is unchanged from the web version.
+
+### 9.1 Tables
+
+```sql
+create table profiles (
+  id uuid primary key references auth.users on delete cascade,
+  username text not null check (username ~ '^[A-Za-z0-9_]{3,20}$'),
+  display_name text check (char_length(display_name) <= 40),
+  role text not null default 'user' check (role in ('user','mod','admin')),
+  username_changed_at timestamptz,
+  suspended_until timestamptz,
+  created_at timestamptz not null default now()
+);
+create unique index profiles_username_ci on profiles (lower(username));   -- FR-111: case-insensitive
+
+create table stories (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(title) <= 80),
+  prompt text not null check (char_length(prompt) <= 500),
+  tags text[] not null default '{}',
+  status text not null default 'draft' check (status in ('draft','active','archived')),
+  featured boolean not null default false,
+  starts_at timestamptz, ends_at timestamptz,
+  submitted_by uuid references profiles on delete set null,     -- FR-059a credit
+  created_at timestamptz not null default now()
+);
+
+create table characters (
+  id uuid primary key default gen_random_uuid(),
+  share_code text unique not null,                              -- FR-073
+  user_id uuid not null references profiles on delete cascade,
+  story_id uuid references stories on delete set null,          -- null = free mode
+  title text not null check (char_length(title) between 1 and 60),
+  description text check (char_length(description) <= 300),
+  data jsonb not null,
+  schema_version int not null,
+  catalog_version text not null,
+  thumbnail_path text not null,
+  like_count int not null default 0,
+  comment_count int not null default 0,
+  status text not null default 'published'
+    check (status in ('published','unpublished','hidden','removed')),  -- unpublished = owner; hidden/removed = moderator
+  remixed_from uuid references characters on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index on characters (story_id, status, created_at desc);
+create index on characters (story_id, status, like_count desc, created_at asc);
+create unique index one_entry_per_story on characters (user_id, story_id)
+  where story_id is not null and status <> 'removed';           -- FR-054
+
+create table likes (
+  user_id uuid references profiles on delete cascade,
+  character_id uuid references characters on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, character_id)
+);
+create index on likes (character_id, created_at);
+
+create table comments (
+  id uuid primary key default gen_random_uuid(),
+  character_id uuid not null references characters on delete cascade,
+  user_id uuid not null references profiles on delete cascade,
+  body text not null check (char_length(body) between 1 and 500),
+  status text not null default 'visible' check (status in ('visible','hidden','removed')),
+  created_at timestamptz not null default now()
+);
+create index on comments (character_id, created_at desc);
+
+create table story_submissions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles on delete cascade,
+  title text not null check (char_length(title) <= 80),
+  prompt text not null check (char_length(prompt) <= 500),
+  tags text[] not null default '{}',
+  status text not null default 'pending'
+    check (status in ('pending','approved','rejected','selected')),
+  vote_count int not null default 0,
+  story_id uuid references stories on delete set null,
+  reviewed_by uuid references profiles, reviewed_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index on story_submissions (status, vote_count desc, created_at asc);
+
+create table submission_votes (
+  user_id uuid references profiles on delete cascade,
+  submission_id uuid references story_submissions on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, submission_id)
+);
+
+create table reports (
+  id uuid primary key default gen_random_uuid(),
+  reporter_id uuid not null references profiles on delete cascade,
+  target_type text not null check (target_type in ('character','comment','profile','submission')),
+  target_id uuid not null,
+  reason text not null check (reason in ('spam','harassment','sexual','hate','illegal','other')),
+  details text check (char_length(details) <= 1000),
+  status text not null default 'open' check (status in ('open','actioned','dismissed')),
+  resolved_by uuid references profiles, resolved_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table blocks (
+  blocker_id uuid references profiles on delete cascade,
+  blocked_id uuid references profiles on delete cascade,
+  primary key (blocker_id, blocked_id)
+);
+
+create table item_catalogs (                                    -- uploaded per game build (§9.3)
+  version text primary key,
+  catalog jsonb not null,
+  created_at timestamptz not null default now()
+);
+```
+
+Further tables referenced elsewhere in this spec (columns defined in their migrations): `rate_events` (§9.4), `settings` (key/value, e.g. `STORY_ROTATION_DAYS`, §9.5), `story_winners` (§9.5), `filter_words` (§9.4a), `moderation_log` (§12), `notifications` (FR-059b, DSA statements of reasons, §12).
+
+- Counters (`like_count`, `comment_count`, `vote_count`) are maintained by triggers.
+- Triggers reject self-likes/self-votes (FR-081, FR-058), likes on archived stories (FR-052) or on characters that aren't `published`, and actions from unverified or suspended users (FR-083).
+- A trigger on `profiles` enforces the 30-day username change rule (FR-111).
+- Replacing a story entry (FR-054) sets the old entry to `removed` and deletes its likes and comments in the same transaction.
+
+### 9.2 Row-level security (NFR-040)
+Enabled on every table:
+
+| Table | Select | Insert | Update | Delete |
+|---|---|---|---|---|
+| profiles | everyone | own (on sign-up) | own: only `username`, `display_name` (column grants; `role` and `suspended_until` only via mod/admin functions) | via account deletion function |
+| stories | `status <> 'draft'` or admin | admin | admin | admin |
+| characters | `status = 'published'` or own or mod | **only via edge function** | own: `title`, `description`, `status` `published ↔ unpublished` only (never out of `hidden`/`removed`); mod: `status` | own |
+| likes | everyone | own, verified | – | own |
+| comments | `status = 'visible'` or own or mod | own, not suspended | mod (status) | own |
+| story_submissions | `approved`/`selected` or own or mod | own, verified (status forced `pending`) | mod | own while `pending` |
+| submission_votes | everyone | own, verified, not own submission, only `approved` | – | own |
+| reports | own or mod | own | mod | – |
+| blocks | own | own | – | own |
+| item_catalogs | everyone | service role (CI) | – | – |
+| rate_events, filter_words | – (functions only) | – | – | – |
+| settings | everyone | admin | admin | admin |
+| story_winners | everyone | – (cron job) | – | – |
+| moderation_log | mod | – (mod functions) | – | – |
+| notifications | own | – (functions/triggers) | own (`read_at`) | own |
+
+- The materialized view `weekly_likes` (§9.5) can't have RLS: it only contains `published` characters and is read through a `security definer` function, not granted to `anon`/`authenticated` directly.
+- Storage bucket `thumbnails`: public read, writes only by the service role (edge function). Thumbnails are deleted when a character is deleted or `removed`.
+
+### 9.3 Edge function `publish-character` (FR-061–FR-063)
+1. Verify JWT, verified email, not suspended, rate limit.
+2. Body: `{ storyId?, title, description?, data, thumbnail (base64 PNG/JPEG) }`.
+3. Migrate `data` to the current `schemaVersion` (same migrations as C++, §4.2), then validate against `character.schema.json` (Ajv) and the item catalog: `data.catalogVersion` must exist in `item_catalogs`; IDs are checked against the newest catalog (catalogs only grow, retired IDs stay listed). The original JSON is stored.
+4. Check story `active`; enforce one entry per story (replace existing, FR-054).
+5. Word filter on title/description (same SQL function as everywhere else, §9.4a).
+6. Thumbnail: PNG/JPEG magic bytes, 512×768, ≤ 400 KB → bucket `thumbnails/<userId>/<characterId>.<png|jpg>`.
+7. Insert with service role, generate `share_code`, return `{ id, shareCode }`.
+
+The packaging script uploads `ItemCatalog.json` to `item_catalogs` for every build that is distributed (CI, service role key only in CI secrets).
+
+### 9.4 Rate limits (FR-123)
+
+| Action | Limit |
+|---|---|
+| Publish | 10 / day |
+| Comment | 30 / hour, 200 / day |
+| Like | 300 / hour |
+| Report | 20 / day |
+| Story submission | 3 / week |
+| Submission vote | 100 / day |
+
+Postgres function `check_rate_limit(user_id, action, window, max)` over `rate_events` (pruned daily). Likes, comments, reports, submissions and votes are written directly through PostgREST, so their limits are checked in `before insert` triggers; the edge function calls the same function for publishing. When a limit is hit, the trigger raises SQLSTATE `PT429`, which PostgREST returns as HTTP 429. The game shows a friendly message on HTTP 429.
+
+### 9.4a Server-side text checks (FR-122, FR-090, NFR-063)
+Several user-text fields are written directly through PostgREST (comments, usernames, display names, submissions, character title edits), so the server-side word filter lives **in Postgres**, not only in edge functions:
+- SQL function `check_user_text(text)` normalizes (lowercase, `unaccent`, leetspeak mapping) and matches against `filter_words`. `filter_words` is filled from `Config/WordFilter/` by a seed/migration build step, so client and server use the same list.
+- `before insert/update` triggers call it on `profiles.username`, `profiles.display_name`, `comments.body`, `story_submissions.title/prompt`, `characters.title/description` and `reports.details`; the edge function calls it via RPC.
+- The `comments` trigger also rejects links (URL / `www.` / domain patterns), FR-090.
+
+### 9.5 Leaderboards and weekly stories (FR-100–FR-103, FR-043)
+- All time: `order by like_count desc, created_at asc limit 50`.
+- This week: materialized view `weekly_likes`, refreshed every 10 min by pg_cron.
+- Weekly rotation: pg_cron job every hour checks `STORY_ROTATION_DAYS` (default 7, stored in a `settings` table): archives the ended story, writes top 3 to `story_winners`, activates the next scheduled story.
+
+### 9.6 Authentication from the game (FR-110)
+- **Email + one-time code** (Supabase email OTP, 6 digits): the player enters email → receives code → enters code in-game. No browser needed. The Supabase email template must contain the code (`{{ .Token }}`), not only a magic link. Supabase's built-in email sender is for development only; the beta needs a custom SMTP provider hosted in the EU (FR-132). **Must, M2.**
+- **OAuth (Discord / Google)**: opens the system browser with PKCE; redirect to a local loopback listener (`http://127.0.0.1:<port>/callback`) started by `ADBackend`, using a small fixed port range that is registered in Supabase's redirect allow-list [verify in M3: wildcard/port support]. **Should, M3.**
+- **Steam login**: Steam session ticket → edge function verifies with the Steam Web API → creates/links the Supabase user and returns a session. **M5 (Steam release).**
+- Tokens: access token in memory, refresh token stored locally encrypted with Windows DPAPI (`CryptProtectData` / `CryptUnprotectData` from Crypt32, wrapped in `ADBackend` behind a small platform interface; Unreal has no built-in wrapper).
+- Only the Supabase **anon key** ships with the game (`Config/DefaultGame.ini` → `[AttiresDesire.Backend] AnonKey`, next to `BaseUrl` and `PublicBaseUrl`). The service role key never leaves CI and the server.
+
+### 9.7 Account deletion (FR-112)
+RPC `delete_my_account()` marks the account; a nightly job deletes characters, thumbnails, likes, votes, submissions and reports, anonymizes comments, and deletes the `auth.users` row. Local drafts stay on the player's PC (shown in the dialog).
+
+### 9.8 Client trust
+The game client can be modified, so the server never trusts it: all validation, counters, rate limits and permissions are enforced in Postgres/edge functions. The client-side checks only exist for instant feedback.
+
+---
+
+## 10. Assets and pipeline
+
+### 10.1 Sources (FR-135)
+
+| Source | Use for | License handling |
+|---|---|---|
+| **MakeHuman / MPFB2** system assets | Base body, body-shape targets, skeleton, eyes/teeth base | CC0; record `source: makehuman`. **Only assets — never copy MPFB2 (GPL) or MakeHuman (AGPL) code.** Community-repository assets: check each (CC0 or CC-BY) |
+| **VRoid Studio** | Anime head/face base, hair drafts | Own creation; check VRoid's terms for any bundled assets |
+| **Meshy** (AI-generated, Unreal plugin) | Accessories, shoes, props, drafts for clothing | Paid plan: own output; free plan: CC-BY 4.0 → attribution in Credits. Save terms in `ArtSource/licenses/` |
+| Other open-source (CC0 / CC-BY) | Anything that fits | `spdx` + `attribution` |
+| Fonts (SIL OFL 1.1, or CC0/CC-BY) | UI | `spdx` + license text in Credits |
+| Commissioned artists (later) | Key items, final head/hair | Contract with usage rights in `ArtSource/licenses/` |
+
+Not allowed: NC or ND licenses, ripped game assets, assets without recorded license. CC-BY-SA needs explicit approval.
+
+### 10.2 Pipeline
+
+```
+MakeHuman/MPFB2 (Blender) ──► base body + targets as shape keys + game-engine rig
+VRoid / sculpt ─────────────► anime head (joined to body at neck seam)
+Meshy / open-source / artist ─► item draft
+            │
+            ▼  Blender cleanup (EVERY item):
+            │   • retopology to budget (§7.4), clean UVs
+            │   • weight to the base skeleton; morph targets or reshape setup (§5.2)
+            │   • neutral/grayscale textures + RGB region masks (no baked lighting)
+            │   • body region tags (what it hides)
+            ▼
+     FBX export (naming per art style guide)
+            ▼
+Unreal import via Python editor script (Scripts/Editor/import_item.py)
+   ├─ creates meshes, textures, toon material instances
+   ├─ creates DA_<ItemId> (UItemDefinition) incl. license fields
+   ├─ adds the item to CO_Character (Mutable) or the fallback setup
+   └─ renders the item thumbnail
+            ▼
+Editor validators (ADEditor) ─► budgets, naming, morphs, bones, license
+            ▼
+ItemCatalog.json + Credits data exported with each build
+```
+
+### 10.3 License record
+
+```cpp
+USTRUCT(BlueprintType)
+struct FAssetLicense
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere) EAssetSource Source;   // Own, MakeHuman, OpenSource, AIGenerated, Commissioned, Bought
+    UPROPERTY(EditAnywhere) FString Author;        // who made / cleaned up the item
+    UPROPERTY(EditAnywhere) FString Spdx;          // e.g. CC0-1.0, CC-BY-4.0 (open-source / makehuman)
+    UPROPERTY(EditAnywhere) FString Attribution;   // shown in Credits (required for CC-BY)
+    UPROPERTY(EditAnywhere) FString OriginUrl;
+    UPROPERTY(EditAnywhere) FString Generator;     // AI-generated: tool + version (e.g. Meshy 6)
+    UPROPERTY(EditAnywhere) FString TermsRef;      // file in ArtSource/licenses/
+    UPROPERTY(EditAnywhere) FDateTime CreatedAt;
+    UPROPERTY(EditAnywhere) bool bApprovedShareAlike = false;
+};
+```
+
+### 10.4 Validators (ADEditor, `UEditorValidatorBase`)
+Run on save and in CI (`-run=DataValidation`). Fail when:
+- license incomplete for its source type (CC-BY without attribution, AI-generated without generator/terms, NC/ND license, CC-BY-SA without approval);
+- triangle budget exceeded; missing LOD1;
+- required morph targets missing (approach 2 in §5.2) or bones not in the base skeleton;
+- naming convention violated; `ItemId` duplicated or reused from a retired item.
+
+### 10.5 Art style guide (M0)
+`Docs/art-style-guide.md`: toon ramp, outline width, texel density, texture layout and region mask channels, morph and bone naming, MPFB2 export settings, neck-seam rules, Meshy prompt/reference conventions for a consistent style.
+
+---
+
+## 11. Development workflow and tools
+
+### 11.1 Version control
+- Git + Git LFS. `.gitattributes` marks `*.uasset`, `*.umap`, `*.fbx`, `*.blend`, `*.png`, `*.tga`, `*.psd` as LFS and lockable.
+- Binary assets can't be merged: lock before editing (`git lfs lock`), one person/agent per asset at a time.
+
+### 11.2 AI tooling
+- **Claude Code** in the repo root (reads `CLAUDE.md` automatically).
+- **Unreal MCP** (Epic plugin, enabled in the project; `.mcp.json` generated by the plugin) for editor actions: inspecting assets, setting properties, placing actors, running Python, taking screenshots.
+- **Meshy plugin** for importing generated models into the editor.
+- Preferred order for agents: C++ → Python editor scripts → MCP editor actions → manual Blueprint editing (CLAUDE.md §6).
+
+### 11.3 Build, test, package (Windows)
+Wrapper scripts in `Scripts/` call the standard Unreal tools:
+
+| Script | Calls |
+|---|---|
+| `build.ps1` | `Engine\Build\BatchFiles\Build.bat AttiresDesireEditor Win64 Development -Project=<uproject>` |
+| `test.ps1` | `UnrealEditor-Cmd.exe <uproject> -ExecCmds="Automation RunTests AttiresDesire;Quit" -unattended -nullrhi -nosplash -log` + Deno tests for edge functions + SQL/RLS tests. Tests that need a GPU (screenshot, thumbnail capture) are named `AttiresDesire.Render.*`, excluded from the `-nullrhi` run and run in a second pass with RHI (`-Render`, also in CI). Backend tests are skipped with a clear message when no local Supabase is running (M0/M1 have no backend). |
+| `validate.ps1` | `UnrealEditor-Cmd.exe <uproject> -run=DataValidation` |
+| `package.ps1` | `RunUAT.bat BuildCookRun -project=<uproject> -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=Build/` + catalog export/upload |
+| `perf.ps1` | Launches `L_PerfTest` with CSV profiler, compares against budgets (§7) |
+
+All scripts find the engine via the `UE_ROOT` environment variable (fallback: the launcher install path from the registry) and exit non-zero on failure.
+
+### 11.4 CI
+GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated machine with UE 5.8 installed); GitHub-hosted runners don't have Unreal. Jobs: build editor, automation tests, data validation, backend tests. Packaging on tags only.
+- Self-hosted runners execute whatever a workflow contains: keep the repository private (or never run workflows for pull requests from forks), and don't run the runner as an admin user on the dev PC.
+
+---
+
+## 12. Moderation (FR-120–FR-125)
+- Word filter list (EN + DE) in `Config/WordFilter/`: used by the client (`ADCore`) for instant feedback and loaded into the `filter_words` table for the server-side check (§9.4a); normalizes leetspeak and diacritics. Client and server normalization are tested against the same fixtures.
+- In-game moderator panel (roles `mod`/`admin`): report queue with target preview, submission queue, actions (hide, remove, dismiss, approve/reject submission, suspend 1/7/30 days/permanent). All actions logged in `moderation_log`.
+- Stories are managed in Supabase Studio until an in-game admin screen exists (FR-051).
+- DSA: report reason "illegal content" with explanation; affected users get a statement of reasons (in-game notification).
+- No nudity items; the base body always renders default underwear (FR-125).
+
+## 13. Milestones
+
+### M0 — Tech spike (2–3 weeks) → go / no-go
+- UE 5.8 project, C++ modules skeleton, Git LFS, CLAUDE.md, Unreal MCP + Claude Code connected.
+- MakeHuman base body (MPFB2) with **MakeHuman's own head as placeholder** (no neck seam yet), 3 morph sliders (`weight`, `chest`, `height`).
+- Look test for the toon comparison: a VRoid Studio character exported as VRM, converted to FBX in Blender (VRM add-on, MIT), imported as a separate test mesh. It is not joined to the body and not part of the item pipeline. The real anime head (neck seam, §5.2) is built after M0.
+- Mutable `CO_Character` with 2 hairstyles and 1 top that follows the morphs; body hiding under the top.
+- Toon approach A vs. B, outline approach and anti-aliasing method compared on the same character.
+- Orbit camera + presets, stats overlay.
+- First version of `Docs/art-style-guide.md` (§10.5).
+- **Exit criteria**: 60 fps at 1080p High on the dev machine (RTX 5080) with §7.3 budgets reported (D25); slider drag feels instant; clothing follows sliders without clipping; you like the look. Decisions D16–D18 (§15) recorded.
+
+### M1 — Creator prototype, offline (4–6 weeks)
+- `FCharacterData` + JSON + schema fixtures + migration framework.
+- `UItemDefinition`, Asset Manager setup, catalog export, validators, import script.
+- Categories: body (5 sliders), skin, eyes, hair (≥ 5), top/bottom/shoes (≥ 4 each), color regions.
+- Undo/redo, randomize, reset, local drafts, JSON export/import.
+- Quality presets (manual).
+- **Exit criteria**: FR-001–FR-006, FR-007 (1 idle, Should), FR-009, FR-020–FR-023, FR-025, FR-026 (top, bottom, shoes), FR-030, FR-032, FR-033, FR-041 (local), FR-060, FR-125, FR-133, FR-135; NFR-001–NFR-003, NFR-006.
+
+### M2 — Accounts, publishing, in-game gallery (3–4 weeks)
+- Supabase (EU), migrations, RLS, seed stories; `ADBackend` (auth OTP, REST, storage, functions).
+- Story mode, publish with thumbnail capture, story list, story gallery (New), character detail.
+- Accessories, make-up, face options. Credits screen.
+- **Exit criteria**: FR-024, FR-027, FR-028, FR-040, FR-041, FR-050, FR-051 (Studio), FR-053, FR-055, FR-061–FR-064, FR-070 (New), FR-071, FR-072, FR-110 (email), FR-111, FR-132, FR-134.
+
+### M3 — Community (3 weeks)
+- Likes, comments, leaderboards, Top sorting, profiles, share codes.
+- Word filter, rate limits, OAuth login.
+- Remaining sliders and clothing slots, poses.
+- **Exit criteria**: all M3 requirements.
+
+### M4 — Closed beta (3–4 weeks)
+- Reports, moderator panel, blocks, moderation log.
+- Story submissions (submit, moderate, upvote, select), winners, weekly rotation job.
+- Account deletion / export, age confirmation, legal screens (+ simple legal web page for Impressum/privacy).
+- Auto quality preset, gamepad polish, German localization.
+- Packaging, distribution via itch.io or Steam Playtest, crash reporting, backups.
+- **Exit criteria**: all Must requirements up to M4; NFR-001 verified on recommended and minimum hardware (D25); success criteria in `requirements.md` §7.
+
+### M5 — Post-MVP
+- Feminine and masculine base bodies (FR-020, FR-031).
+- Steam release + Steam login; Steam Deck check.
+- **Web gallery** on the same backend with share links and link previews (FR-073 web part).
+- Automatic weekly story selection (FR-059c), remix, comment replies, global creator leaderboard.
+- Commissioned art replacing first-draft items.
+
+## 14. Testing strategy
+
+| Level | Tool | What |
+|---|---|---|
+| Unit (C++) | Unreal Automation Spec (`BEGIN_DEFINE_SPEC`) | FCharacterData JSON round-trip, validation, migrations (shared fixtures), slider → morph mapping, diff logic, word filter, share codes |
+| Integration (C++) | Automation tests with a test map | assembler load/apply/dispose, 100 swaps without memory growth, thumbnail capture |
+| Functional | Functional test actors in `L_FunctionalTests` | creator flow, undo/redo, save/load |
+| Visual | Screenshot comparison (Automation screenshot tests) + clipping check renders | default character, camera presets, slider extremes (manual review) |
+| Backend | Deno tests (edge functions, same fixtures), SQL/RLS tests on local Supabase | validation, permissions per role, rate limits |
+| End-to-end | Manual checklist per milestone (later: Gauntlet) | create → publish → gallery → like → comment → leaderboard |
+| Performance | `perf.ps1` + CSV profiler | §7 budgets |
+
+## 15. Decision log
+
+| # | Date | Decision | Reason |
+|---|---|---|---|
+| D1 | 2026-11-25 | **Unreal Engine 5.8** desktop game instead of web/Three.js (supersedes web decision of 2026-11-24) | Visual quality, native performance, Mutable for character customization |
+| D2 | 2026-11-25 | Mutable for character assembly, with skeletal-merge fallback | Built for character creators [verify in M0] |
+| D3 | 2026-11-24 | Store CharacterData JSON, never meshes | Tiny uploads, server-side validation, migrations |
+| D4 | 2026-11-24 | Supabase (EU) backend | Auth + Postgres + RLS + storage; GDPR-friendly region |
+| D5 | 2026-11-25 | CommonUI + UMG, C++ view models | Mouse/keyboard + gamepad; logic testable in C++ |
+| D6 | 2026-11-25 | Vanilla launcher engine, no engine source changes | Simpler updates, plugins and tooling |
+| D7 | 2026-11-24 | Name: **Attire's Desire** | Product decision |
+| D8 | 2026-11-24 | One base body until MVP; feminine + masculine in M5 | Halves asset work; data model supports multiple bases |
+| D9 | 2026-11-24 | Entries are never anonymous | Product decision |
+| D10 | 2026-11-24 | Community story submissions with moderation and upvotes | Players decide future stories |
+| D11 | 2026-11-24 | First-draft assets: open-source + AI-generated; commissioned later | No budget yet; same pipeline + license checks for all |
+| D12 | 2026-11-24 | One new story per week (`STORY_ROTATION_DAYS = 7`, configurable) | Product decision |
+| D13 | open | Budget, logo, domain | Not defined (see `requirements.md` §10). Placeholders: text logo, config-driven URLs |
+| D14 | 2026-11-25 | **MakeHuman / MPFB2 as asset source (CC0), not as code base** | Saves the hardest asset work; GPL/AGPL code would force the game to be GPL |
+| D15 | 2026-11-25 | **Community features inside the game first**; web gallery in M5 | Product decision |
+| D16 | open (M0) | Toon approach A or B, outline approach, anti-aliasing method | Decide by prototype comparison |
+| D17 | open (M0) | Clothing-follows-body approach (Mutable reshape vs. per-item morphs) | Decide by prototype |
+| D18 | open (M0) | Mutable vs. fallback skeletal merge | Decide by latency/quality in spike |
+| D19 | 2026-11-25 | Email OTP login first, OAuth via loopback later, Steam login at Steam release | Works in a desktop game without browser redirects |
+| D20 | 2026-11-25 | Git + Git LFS with file locking | Solo dev + agents; binary assets need locks |
+| D21 | open (M1) | UI binding: UMG MVVM plugin vs. plain delegates | Decide when the first real creator screen is built |
+| D22 | 2026-11-25 | Server-side word filter and rate limits in Postgres (triggers), shared by direct REST writes and edge functions | Many user-text writes go directly through PostgREST; one server implementation |
+| D23 | 2026-11-25 | Replacing a story entry creates a new entry; old likes/comments are dropped | Prevents gaming the leaderboard by swapping a well-liked entry |
+| D24 | 2026-11-25 | Share codes: 8 random Crockford base32 chars, server-generated with collision retry | Short, readable, no dependency on the UUID layout |
+| D25 | 2026-11-25 | Engine **UE 5.8** (instead of 5.7). Performance reference until M4 is the RTX 5080 dev machine; target hardware is tested before the closed beta, budgets (§7.3) are tracked from M0 | 5.8 is the current launcher version; only the dev machine is available now |
+| D26 | 2026-11-25 | M0 uses MakeHuman's own head as placeholder; a VRoid character is only a separate look test | Joining an anime head at a neck seam is art work, not needed to answer the M0 questions |

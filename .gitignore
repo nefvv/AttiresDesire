@@ -1,0 +1,33 @@
+# Unreal build output and caches
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# IDE / generated project files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.suo
+*.VC.db
+*.VC.opendb
+*.code-workspace
+
+# Secrets (CLAUDE.md §7: never in the repo)
+.env
+.env.*
+!.env.example
+Backend/supabase/.temp/
+Backend/supabase/.branches/
+
+# Local agent settings
+.claude/settings.local.json
+
+# OS
+Thumbs.db
+desktop.ini
