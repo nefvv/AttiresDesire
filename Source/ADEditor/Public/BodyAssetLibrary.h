@@ -40,4 +40,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "AttiresDesire|Editor")
 	static bool RegeneratePhysicsAsset(USkeletalMesh* Mesh);
+
+	/**
+	 * Makes Mesh use Skeleton (e.g. the base body skeleton for items). Fails unless every bone of
+	 * Mesh exists in Skeleton with the same parent. Interchange's "Skeleton" import option is not
+	 * applied by scripted imports (UE 5.8), so item imports create their own skeleton and call this.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AttiresDesire|Editor")
+	static bool AssignSkeleton(USkeletalMesh* Mesh, USkeleton* Skeleton);
 };

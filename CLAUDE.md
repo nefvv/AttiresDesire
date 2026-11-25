@@ -47,6 +47,7 @@ Docs/                   requirements.md, spec.md, art-style-guide.md
 ./Scripts/perf.ps1           # performance run on L_PerfTest, compares against spec §7 budgets
 ./Scripts/package.ps1        # Shipping build + item catalog export (CI / tags only)
 ./Scripts/vscode.ps1         # regenerate the VS Code workspace (UBT -VSCode); run after adding source files/modules
+./Scripts/run_editor_script.ps1 Scripts/Editor/<script>.py   # run an editor Python script headless (editor closed)
 
 cd Backend; supabase start; supabase db reset   # local backend
 supabase migration new <name>
