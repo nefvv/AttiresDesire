@@ -8,6 +8,6 @@ public class ADEditor : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "ADCore", "ADCharacter" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "DataValidation", "ADCore", "ADCharacter" });
 	}
 }
