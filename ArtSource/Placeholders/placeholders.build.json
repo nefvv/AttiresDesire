@@ -1,0 +1,90 @@
+{
+  "source_body": "ArtSource/MakeHuman/body_a/body_a.blend",
+  "blender_version": "5.3.0",
+  "offsets_cm": {
+    "hair": [
+      1.4,
+      0.5
+    ],
+    "top": [
+      0.8,
+      0.35
+    ]
+  },
+  "items": {
+    "hair_short_01": {
+      "mesh": "SK_Hair_Short01",
+      "material": "M_Hair_Short01",
+      "kind": "hair",
+      "body_faces": 408,
+      "triangles": 1868,
+      "vertices": 936,
+      "shape_keys": [
+        "weight_min",
+        "weight_max",
+        "chest_min",
+        "chest_max"
+      ],
+      "shape_key_max_delta_cm": {
+        "weight_min": 0.019,
+        "weight_max": 0.0,
+        "chest_min": 0.0,
+        "chest_max": 0.0
+      },
+      "hides_body_regions": []
+    },
+    "hair_ponytail_01": {
+      "mesh": "SK_Hair_Ponytail01",
+      "material": "M_Hair_Ponytail01",
+      "kind": "hair",
+      "body_faces": 278,
+      "triangles": 1380,
+      "vertices": 694,
+      "shape_keys": [
+        "weight_min",
+        "weight_max",
+        "chest_min",
+        "chest_max"
+      ],
+      "shape_key_max_delta_cm": {
+        "weight_min": 0.0,
+        "weight_max": 0.0,
+        "chest_min": 0.0,
+        "chest_max": 0.0
+      },
+      "hides_body_regions": []
+    },
+    "top_tank_01": {
+      "mesh": "SK_Top_Tank01",
+      "material": "M_Top_Tank01",
+      "kind": "top",
+      "body_faces": 1098,
+      "triangles": 4680,
+      "vertices": 2340,
+      "shape_keys": [
+        "weight_min",
+        "weight_max",
+        "chest_min",
+        "chest_max"
+      ],
+      "shape_key_max_delta_cm": {
+        "weight_min": 2.671,
+        "weight_max": 2.045,
+        "chest_min": 2.221,
+        "chest_max": 9.138
+      },
+      "hides_body_regions": [
+        "torso"
+      ]
+    }
+  },
+  "regions": {
+    "torso": {
+      "mesh": "SK_BodyA_Hide_torso",
+      "body_skin_faces": 574,
+      "triangles": 1148,
+      "from_item": "top_tank_01",
+      "erode_rings": 1
+    }
+  }
+}
