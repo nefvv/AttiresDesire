@@ -20,7 +20,7 @@ Body hide regions (removed from the body's skin section under items that list th
 HidesBodyRegions, FR-030): SK_BodyA_Hide_<region> holds body faces at the body's exact vertex
 positions (Mutable's Remove Mesh matches vertices by position). Regions never include the underwear
 (FR-125) or eye sections.
-    torso             skin faces under top_tank_01, eroded by one face ring so no gap shows
+    torso             skin faces under top_tank_01 at least 3 cm from its edge (in every shape key)
 
 Output (all overwritten, the script is idempotent):
     <item_id>/SK_<Name>.fbx, body_a_regions/SK_BodyA_Hide_<region>.fbx, placeholders.blend,
@@ -47,6 +47,11 @@ EYES_MATERIAL = "M_BodyA_Eyes"
 # Offsets in cm (scene unit scale 0.01). Outer surface / inner surface above the skin.
 HAIR_OFFSETS = (1.4, 0.5)
 TOP_OFFSETS = (0.8, 0.35)
+# At an item's edge the inner layer tucks this far into the body (cm), so the rim seals against the
+# skin: otherwise you can look under a raised edge (armholes in the concave armpit) and see the
+# underwear or skin in shadow as dark strips (M0 bug). Hide regions keep a margin to the edge, so the
+# skin the edge tucks into is never removed.
+EDGE_TUCK = -0.3
 
 TORSO_BONES = ("pelvis", "spine_01", "spine_02", "spine_03", "clavicle_l", "clavicle_r")
 ARM_BONES = ("upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r")
@@ -99,7 +104,11 @@ ITEMS = [
     {"id": "top_tank_01", "mesh": "SK_Top_Tank01", "material": "M_Top_Tank01", "kind": "top", "hides": ["torso"]},
 ]
 
-REGIONS = {"torso": {"mesh": "SK_BodyA_Hide_torso", "from_item": "top_tank_01", "erode": 1}}
+# Hide regions keep a margin to the item's edge: at a raised edge (armholes in the concave armpit,
+# lifted further by the chest morphs) you can look under the item at grazing angles, and a removed
+# skin face there shows as a hole (M0 bug: gray/black strips at the armpits). Distance is measured
+# to the item coverage's boundary vertices, in the basis and every shape key (cm).
+REGIONS = {"torso": {"mesh": "SK_BodyA_Hide_torso", "from_item": "top_tank_01", "margin_cm": 3.0}}
 
 
 def log(msg):
@@ -182,18 +191,26 @@ def keep_largest_island(mesh, faces):
     return best
 
 
-def erode(mesh, faces, rings):
-    """Removes faces that touch a vertex used by a face outside the set, `rings` times."""
-    result = set(faces)
-    for _ in range(rings):
-        inside_verts = {}
-        for p in mesh.polygons:
-            for v in p.vertices:
-                inside_verts.setdefault(v, True)
-                if p.index not in result:
-                    inside_verts[v] = False
-        result = {f for f in result if all(inside_verts[v] for v in mesh.polygons[f].vertices)}
-    return result
+def away_from_boundary(obj, faces, margin):
+    """Faces of `faces` whose vertices are all at least `margin` from the boundary of `faces`,
+    in the basis and in every shape key (the boundary moves with the morphs)."""
+    from mathutils import kdtree
+    mesh = obj.data
+    edge_use = {}
+    for f in faces:
+        for e in mesh.polygons[f].edge_keys:
+            edge_use[e] = edge_use.get(e, 0) + 1
+    boundary = sorted({v for e, n in edge_use.items() if n == 1 for v in e})
+    shapes = [k.data for k in mesh.shape_keys.key_blocks] if mesh.shape_keys else [mesh.vertices]
+    trees = []
+    for shape in shapes:
+        tree = kdtree.KDTree(len(boundary))
+        for i, v in enumerate(boundary):
+            tree.insert(shape[v].co, i)
+        tree.balance()
+        trees.append((shape, tree))
+    return {f for f in faces
+            if all(tree.find(shape[v].co)[2] >= margin for shape, tree in trees for v in mesh.polygons[f].vertices)}
 
 
 # --- mesh building ----------------------------------------------------------------------------
@@ -241,8 +258,9 @@ def per_key_normals(bm, layers):
     return normals
 
 
-def make_shell(obj, outer, inner):
-    """Turns the surface copy into an outer + inner (flipped) layer with a rim, offset per shape key."""
+def make_shell(obj, outer, inner, tuck=EDGE_TUCK):
+    """Turns the surface copy into an outer + inner (flipped) layer with a rim, offset per shape key.
+    Boundary vertices of the inner layer go `tuck` below the skin, so the rim seals the edge."""
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     bm.verts.ensure_lookup_table()
@@ -257,6 +275,7 @@ def make_shell(obj, outer, inner):
     orig_verts = list(bm.verts)
     orig_faces = list(bm.faces)
     boundary = [(e, e.link_faces[0]) for e in bm.edges if e.is_boundary]
+    edge_verts = {v for e, _ in boundary for v in e.verts}
 
     dup = bmesh.ops.duplicate(bm, geom=orig_verts + list(bm.edges) + orig_faces)
     vmap = dup["vert_map"]
@@ -275,7 +294,7 @@ def make_shell(obj, outer, inner):
 
     # Inner first (reads the original surface), then the outer layer in place.
     for v in orig_verts:
-        offset(vmap[v], v, inner)
+        offset(vmap[v], v, tuck if v in edge_verts else inner)
     surface = {v: (v.co.copy(), {name: v[layer].copy() for name, layer in layers.items() if layer is not None}) for v in orig_verts}
     for v in orig_verts:
         co, keys = surface[v]
@@ -292,7 +311,13 @@ def make_shell(obj, outer, inner):
         a, b = e.verts
         quad = bm.faces.new((a, b, vmap[b], vmap[a]))
         quad.material_index = 0
-        quad.smooth = True
+        # Flat rim with sharp edges: otherwise the rim (perpendicular to the layers) bends the smooth
+        # vertex normals of both layers at the edge and draws a dark band along it.
+        quad.smooth = False
+        e.smooth = False
+        inner_edge = bm.edges.get((vmap[a], vmap[b]))
+        if inner_edge is not None:
+            inner_edge.smooth = False
         quad.normal_update()
         mid = (a.co + b.co) * 0.5
         if quad.normal.dot(mid - face.calc_center_median()) < 0.0:
@@ -423,7 +448,7 @@ def main():
     body_mesh = body.data
 
     record = {"source_body": "ArtSource/MakeHuman/body_a/body_a.blend", "blender_version": bpy.app.version_string,
-              "offsets_cm": {"hair": HAIR_OFFSETS, "top": TOP_OFFSETS}, "items": {}, "regions": {}}
+              "offsets_cm": {"hair": HAIR_OFFSETS, "top": TOP_OFFSETS, "edge_tuck": EDGE_TUCK}, "items": {}, "regions": {}}
     item_faces = {}
     objs = {}
     for item in ITEMS:
@@ -453,13 +478,13 @@ def main():
     skin = material_faces(body_mesh, SKIN_MATERIAL)
     region_objs = {}
     for region, spec in REGIONS.items():
-        faces = erode(body_mesh, item_faces[spec["from_item"]], spec["erode"]) & skin
+        faces = away_from_boundary(body, item_faces[spec["from_item"]], spec["margin_cm"]) & skin
         obj = copy_faces(body, faces, spec["mesh"])
         strip_shape_keys(obj)
         set_single_material(obj, SKIN_MATERIAL, (0.8, 0.2, 0.2, 1.0))
         region_objs[region] = obj
         record["regions"][region] = {"mesh": spec["mesh"], "body_skin_faces": len(faces), "triangles": triangles(obj),
-                                     "from_item": spec["from_item"], "erode_rings": spec["erode"]}
+                                     "from_item": spec["from_item"], "margin_cm": spec["margin_cm"]}
         log(f"region {region}: {len(faces)} skin faces")
 
     for item in ITEMS:

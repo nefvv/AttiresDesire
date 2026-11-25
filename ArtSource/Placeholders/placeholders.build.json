@@ -9,7 +9,8 @@
     "top": [
       0.8,
       0.35
-    ]
+    ],
+    "edge_tuck": -0.3
   },
   "items": {
     "hair_short_01": {
@@ -26,7 +27,7 @@
         "chest_max"
       ],
       "shape_key_max_delta_cm": {
-        "weight_min": 0.019,
+        "weight_min": 0.02,
         "weight_max": 0.0,
         "chest_min": 0.0,
         "chest_max": 0.0
@@ -81,10 +82,10 @@
   "regions": {
     "torso": {
       "mesh": "SK_BodyA_Hide_torso",
-      "body_skin_faces": 574,
-      "triangles": 1148,
+      "body_skin_faces": 454,
+      "triangles": 908,
       "from_item": "top_tank_01",
-      "erode_rings": 1
+      "margin_cm": 3.0
     }
   }
 }
