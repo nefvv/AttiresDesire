@@ -1,6 +1,7 @@
 #include "BodySliders.h"
 
 #include "ADCharacterLog.h"
+#include "BodyAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -12,13 +13,14 @@ namespace BodySliders
 		return FVector2f(FMath::Max(0.f, 1.f - 2.f * C), FMath::Max(0.f, 2.f * C - 1.f));
 	}
 
-	bool Apply(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V)
+	float BoneScale(const FBodySliderRow& Row, float V)
 	{
-		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
-		if (!Asset)
-		{
-			return false;
-		}
+		const float C = FMath::Clamp(V, 0.f, 1.f);
+		return C < 0.5f ? FMath::Lerp(Row.MinScale, 1.f, 2.f * C) : FMath::Lerp(1.f, Row.MaxScale, 2.f * C - 1.f);
+	}
+
+	static bool ApplyMorphs(USkeletalMeshComponent* Mesh, const USkeletalMesh* Asset, const FBodySliderRow& Row, float V)
+	{
 		if (!Asset->FindMorphTarget(Row.MinMorph) || !Asset->FindMorphTarget(Row.MaxMorph))
 		{
 			UE_LOG(LogADCharacter, Warning, TEXT("Body slider morphs %s/%s missing on %s."),
@@ -29,5 +31,53 @@ namespace BodySliders
 		Mesh->SetMorphTarget(Row.MinMorph, Weights.X);
 		Mesh->SetMorphTarget(Row.MaxMorph, Weights.Y);
 		return true;
+	}
+
+	static bool ApplyBoneScale(USkeletalMeshComponent* Mesh, const USkeletalMesh* Asset, const FBodySliderRow& Row, float V)
+	{
+		UBodyAnimInstance* Anim = Cast<UBodyAnimInstance>(Mesh->GetAnimInstance());
+		if (!Anim)
+		{
+			UE_LOG(LogADCharacter, Warning, TEXT("Body slider bone scale needs a UBodyAnimInstance on %s."), *Mesh->GetName());
+			return false;
+		}
+		const FReferenceSkeleton& Skeleton = Asset->GetRefSkeleton();
+		if (Skeleton.FindBoneIndex(Row.ScaleBone) == INDEX_NONE)
+		{
+			UE_LOG(LogADCharacter, Warning, TEXT("Body slider bone %s missing on %s."), *Row.ScaleBone.ToString(), *Asset->GetName());
+			return false;
+		}
+		for (const FName& Keep : Row.KeepSizeBones)
+		{
+			if (Skeleton.FindBoneIndex(Keep) == INDEX_NONE)
+			{
+				UE_LOG(LogADCharacter, Warning, TEXT("Body slider keep-size bone %s missing on %s."), *Keep.ToString(), *Asset->GetName());
+				return false;
+			}
+		}
+		const float Scale = BoneScale(Row, V);
+		Anim->SetBoneScale(Row.ScaleBone, Scale);
+		for (const FName& Keep : Row.KeepSizeBones)
+		{
+			Anim->SetBoneScale(Keep, 1.f / Scale);
+		}
+		return true;
+	}
+
+	bool Apply(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V)
+	{
+		const USkeletalMesh* Asset = Mesh ? Mesh->GetSkeletalMeshAsset() : nullptr;
+		if (!Asset)
+		{
+			return false;
+		}
+		switch (Row.Driver)
+		{
+		case EBodySliderDriver::BoneScale:
+			return ApplyBoneScale(Mesh, Asset, Row, V);
+		case EBodySliderDriver::MorphTargets:
+		default:
+			return ApplyMorphs(Mesh, Asset, Row, V);
+		}
 	}
 }

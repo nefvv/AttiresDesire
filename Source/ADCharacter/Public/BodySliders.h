@@ -6,6 +6,16 @@
 
 class USkeletalMeshComponent;
 
+/** How a body slider changes the body (spec §5.2: chosen per slider). */
+UENUM(BlueprintType)
+enum class EBodySliderDriver : uint8
+{
+	/** Weights of MinMorph / MaxMorph. */
+	MorphTargets,
+	/** Scale of ScaleBone (and 1/scale on KeepSizeBones) via UBodyAnimInstance. Animation and skinned clothing follow. */
+	BoneScale
+};
+
 /**
  * One body slider in DT_BodySliders (spec §5.2, FR-021). The row name is the slider id
  * (e.g. "weight"), which is also the key used in CharacterData.
@@ -18,13 +28,32 @@ struct ADCHARACTER_API FBodySliderRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
 	FText DisplayName;
 
-	/** Morph target driven towards slider value 0. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
+	EBodySliderDriver Driver = EBodySliderDriver::MorphTargets;
+
+	/** MorphTargets: morph driven towards slider value 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::MorphTargets"))
 	FName MinMorph;
 
-	/** Morph target driven towards slider value 1. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body")
+	/** MorphTargets: morph driven towards slider value 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::MorphTargets"))
 	FName MaxMorph;
+
+	/** BoneScale: bone scaled uniformly (the skeleton root scales the whole body around the feet). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::BoneScale"))
+	FName ScaleBone;
+
+	/** BoneScale: bones scaled by 1/scale so they keep their size (e.g. the head for height). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::BoneScale"))
+	TArray<FName> KeepSizeBones;
+
+	/** BoneScale: scale at slider value 0 (1 at 0.5). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::BoneScale", ClampMin = "0.1"))
+	float MinScale = 1.f;
+
+	/** BoneScale: scale at slider value 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::BoneScale", ClampMin = "0.1"))
+	float MaxScale = 1.f;
 
 	/** Neutral value (0.5 = base body). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (ClampMin = "0", ClampMax = "1"))
@@ -36,9 +65,13 @@ namespace BodySliders
 	/** Morph weights for slider value V (clamped to [0, 1]): X = min morph max(0, 1 - 2V), Y = max morph max(0, 2V - 1). */
 	ADCHARACTER_API FVector2f MorphWeights(float V);
 
+	/** Bone scale for slider value V (clamped): MinScale at 0, 1 at 0.5, MaxScale at 1, linear in between. */
+	ADCHARACTER_API float BoneScale(const FBodySliderRow& Row, float V);
+
 	/**
-	 * Sets the two morph targets of Row on Mesh. Only morph weights change; no mesh rebuild
-	 * (spec §5.3 fast path). Returns false if the mesh lacks one of the morph targets.
+	 * Applies Row at value V to Mesh: morph weights (MorphTargets) or bone scales on the mesh's
+	 * UBodyAnimInstance (BoneScale). No mesh rebuild (spec §5.3 fast path). Returns false if the
+	 * mesh lacks the morphs/bones, or a BoneScale row has no UBodyAnimInstance to write to.
 	 */
 	ADCHARACTER_API bool Apply(USkeletalMeshComponent* Mesh, const FBodySliderRow& Row, float V);
 }
