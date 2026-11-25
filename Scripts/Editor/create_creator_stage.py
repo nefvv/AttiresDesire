@@ -1,4 +1,4 @@
-"""Creates or rebuilds the creator stage map L_CreatorStage (FR-001, spec §6.2).
+"""Creates or rebuilds the creator stage map L_CreatorStage (FR-001, spec Â§6.2).
 
 Idempotent: if the map exists it is loaded, every actor tagged ADStage is removed and the stage
 is rebuilt with the same settings, then the map is saved.
@@ -7,13 +7,15 @@ Run in the editor (Python console, MCP) or headless:
     UnrealEditor-Cmd.exe AttiresDesire.uproject -run=pythonscript -script="Scripts/Editor/create_creator_stage.py"
 
 Contents: key (directional), fill (point) and rim (spot) light, a low sky light for ambient,
-ACreatorBackdrop, ACreatorPlaceholderMannequin (until the base body exists), player start,
+ACreatorBackdrop, ACreatorCharacter with the base body SK_BodyA + DT_BodySliders, player start,
 unbound post-process volume (manual exposure, subtle bloom), game mode override ACreatorGameMode.
 """
 
 import unreal
 
 MAP_PATH = "/Game/AttiresDesire/Maps/L_CreatorStage"
+BODY_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA"
+SLIDERS_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/DT_BodySliders"
 STAGE_TAG = "ADStage"
 
 
@@ -109,7 +111,7 @@ def build_post_process(actor_subsystem):
     s.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
     s.set_editor_property("override_auto_exposure_bias", True)
     s.set_editor_property("auto_exposure_bias", 0.0)
-    # Subtle bloom (spec §6.2); color grading LUT comes with the toon look work (D16).
+    # Subtle bloom (spec Â§6.2); color grading LUT comes with the toon look work (D16).
     s.set_editor_property("override_bloom_intensity", True)
     s.set_editor_property("bloom_intensity", 0.3)
     # No motion blur: orbiting and preset blends should stay sharp in a creator viewport.
@@ -120,13 +122,24 @@ def build_post_process(actor_subsystem):
     ppv.set_editor_property("settings", s)
 
 
+def build_character(actor_subsystem):
+    body = unreal.load_asset(BODY_PATH)
+    sliders = unreal.load_asset(SLIDERS_PATH)
+    if body is None or sliders is None:
+        raise RuntimeError("base body assets missing: run Scripts/Editor/import_base_body.py first")
+    character = spawn(actor_subsystem, unreal.CreatorCharacter, "CreatorCharacter", unreal.Vector(0, 0, 0))
+    character.set_editor_property("body_sliders", sliders)
+    mesh = character.get_editor_property("body")
+    mesh.set_skeletal_mesh_asset(body)
+
+
 def main():
     level_subsystem = open_or_create_map()
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     clear_stage(actor_subsystem)
 
     spawn(actor_subsystem, unreal.CreatorBackdrop, "Backdrop", unreal.Vector(0, 0, 0))
-    spawn(actor_subsystem, unreal.CreatorPlaceholderMannequin, "PlaceholderMannequin", unreal.Vector(0, 0, 0))
+    build_character(actor_subsystem)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", unreal.Vector(400, 0, 100),
           unreal.Rotator(roll=0, pitch=0, yaw=180))
     build_lights(actor_subsystem)
