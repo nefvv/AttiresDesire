@@ -5,7 +5,9 @@
 #include "BodySliders.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CreatorCameraRig.h"
+#include "CreatorShots.h"
 #include "Engine/DataTable.h"
+#include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -54,6 +56,23 @@ void ACreatorCharacter::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 	ApplyBodySliders();
 }
+
+#if WITH_EDITOR
+void ACreatorCharacter::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ACreatorCharacter, DebugConsoleCommand) && !DebugConsoleCommand.IsEmpty())
+	{
+		const FString Command = MoveTemp(DebugConsoleCommand);
+		DebugConsoleCommand.Reset();
+		UE_LOG(LogADGame, Display, TEXT("DebugConsoleCommand: %s"), *Command);
+		if (GEngine && GetWorld())
+		{
+			GEngine->Exec(GetWorld(), *Command);
+		}
+	}
+}
+#endif
 
 void ACreatorCharacter::BeginPlay()
 {
@@ -394,9 +413,9 @@ namespace
 			const FName ItemId = Args[1].Equals(TEXT("none"), ESearchCase::IgnoreCase) ? NAME_None : FName(*Args[1]);
 			Character->SetItem(Slot, ItemId, FOnItemSwapped::CreateLambda([](const FItemSwapResult& Result)
 			{
-				UE_LOG(LogADGame, Display, TEXT("ad.Item %s = %s: %s in %.1f ms (%d frames)"), *ItemSlots::ParameterName(Result.Slot),
+				UE_LOG(LogADGame, Display, TEXT("ad.Item %s = %s: %s (%s) in %.1f ms (%d frames)"), *ItemSlots::ParameterName(Result.Slot),
 					Result.ItemId.IsNone() ? TEXT("none") : *Result.ItemId.ToString(),
-					Result.bSuccess ? TEXT("done") : (Result.bSuperseded ? TEXT("superseded") : TEXT("FAILED")), Result.LatencyMs, Result.Frames);
+					Result.bSuccess ? TEXT("done") : (Result.bSuperseded ? TEXT("superseded") : TEXT("FAILED")), *Result.Outcome, Result.LatencyMs, Result.Frames);
 			}));
 			return;
 		}
@@ -443,6 +462,29 @@ namespace
 			Character->RunItemBench(Args.Num() > 0 ? FMath::Max(2, FCString::Atoi(*Args[0])) : 20);
 		}
 	}
+
+	void ShotCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		ACreatorCharacter* Character = FindCharacter(World, TEXT("ad.Shot"));
+		if (!Character || Args.IsEmpty())
+		{
+			UE_LOG(LogADGame, Display, TEXT("Usage: ad.Shot <name> [yaw=0 focus=0.5 framed=1.1 elevation=0.05]"));
+			return;
+		}
+		CreatorShots::FView View;
+		if (Args.Num() > 1) { View.Yaw = FCString::Atof(*Args[1]); }
+		if (Args.Num() > 2) { View.FocusFraction = FCString::Atof(*Args[2]); }
+		if (Args.Num() > 3) { View.FramedFraction = FCString::Atof(*Args[3]); }
+		if (Args.Num() > 4) { View.ElevationFraction = FCString::Atof(*Args[4]); }
+		const FString File = CreatorShots::DefaultPath(Args[0]);
+		const bool bSaved = CreatorShots::Capture(World, Character->GetBodyBounds(), View, File);
+		UE_LOG(LogADGame, Display, TEXT("ad.Shot %s: %s"), bSaved ? TEXT("saved") : TEXT("FAILED"), *File);
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GShotCommand(
+		TEXT("ad.Shot"),
+		TEXT("Saves a review screenshot of the creator character (M0): 'ad.Shot <name> [yaw focus framed elevation]' -> Saved/Screenshots/Creator/<name>.png. Yaw 90 = right side; focus/framed/elevation are fractions of the body height."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ShotCommand));
 
 	FAutoConsoleCommandWithWorldAndArgs GBodyCommand(
 		TEXT("ad.Body"),

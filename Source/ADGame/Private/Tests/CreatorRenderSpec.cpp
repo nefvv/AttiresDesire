@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "CreatorCharacter.h"
+#include "CreatorShots.h"
 #include "Engine/DataTable.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -47,6 +48,7 @@ namespace CreatorRenderTest
 			{ TEXT("weight_0"), { { "weight", 0.f } } },
 			{ TEXT("weight_1"), { { "weight", 1.f } } },
 			{ TEXT("chest_0"), { { "chest", 0.f } } },
+			{ TEXT("chest_0.3"), { { "chest", 0.3f } } },
 			{ TEXT("chest_1"), { { "chest", 1.f } } },
 			{ TEXT("height_0"), { { "height", 0.f } } },
 			{ TEXT("height_1"), { { "height", 1.f } } },
@@ -70,6 +72,7 @@ namespace CreatorRenderTest
 		{ TEXT("side"), 90.f, 0.52f, 1.2f },
 		{ TEXT("torso34"), 35.f, 0.70f, 0.42f },
 		{ TEXT("head_back"), 150.f, 0.93f, 0.25f },
+		{ TEXT("armpit_side"), 75.f, 0.74f, 0.22f },
 	};
 }
 
@@ -77,9 +80,7 @@ BEGIN_DEFINE_SPEC(FCreatorRenderSpec, "AttiresDesire.Render.Creator",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 	UWorld* World = nullptr;
 	ACreatorCharacter* Character = nullptr;
-	AActor* CameraActor = nullptr;
-	USceneCaptureComponent2D* Capture = nullptr;
-	UTextureRenderTarget2D* Target = nullptr;
+	FPostProcessSettings PostProcess;
 	FString OutDir;
 
 	void Setup();
@@ -126,33 +127,18 @@ void FCreatorRenderSpec::Setup()
 	Character->SetBody(Body, Sliders);
 	Character->SetItemSetup(CharacterObject, Items);
 
-	CameraActor = World->SpawnActor<AActor>();
-	Capture = NewObject<USceneCaptureComponent2D>(CameraActor, TEXT("Capture"));
-	Target = NewObject<UTextureRenderTarget2D>(CameraActor);
-	Target->RenderTargetFormat = RTF_RGBA8_SRGB;
-	Target->ClearColor = FLinearColor(0.18f, 0.18f, 0.2f, 1.f);
-	Target->InitAutoFormat(600, 800);
-	Target->UpdateResourceImmediate(true);
-	Capture->TextureTarget = Target;
-	Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
-	Capture->bCaptureEveryFrame = false;
-	Capture->bCaptureOnMovement = false;
-	Capture->FOVAngle = 30.f;
-	// Stable brightness, as on the stage: manual exposure, no motion blur.
-	FPostProcessSettings& PP = Capture->PostProcessSettings;
-	PP.bOverride_AutoExposureMethod = true;
-	PP.AutoExposureMethod = AEM_Manual;
-	PP.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-	PP.AutoExposureApplyPhysicalCameraExposure = false;
-	PP.bOverride_AutoExposureBias = true;
-	PP.AutoExposureBias = 0.f;
-	PP.bOverride_MotionBlurAmount = true;
-	PP.MotionBlurAmount = 0.f;
-	CameraActor->SetRootComponent(Capture);
-	Capture->RegisterComponent();
+	// Stable brightness, as on the stage: manual exposure, no motion blur (the test world has no post process volume).
+	PostProcess.bOverride_AutoExposureMethod = true;
+	PostProcess.AutoExposureMethod = AEM_Manual;
+	PostProcess.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	PostProcess.AutoExposureApplyPhysicalCameraExposure = false;
+	PostProcess.bOverride_AutoExposureBias = true;
+	PostProcess.AutoExposureBias = 0.f;
+	PostProcess.bOverride_MotionBlurAmount = true;
+	PostProcess.MotionBlurAmount = 0.f;
 
 	// BeginPlay creates the assembler (Mutable) and registers the tick functions (pose, morphs).
-	for (AActor* Actor : { static_cast<AActor*>(Key), static_cast<AActor*>(Fill), static_cast<AActor*>(Character), CameraActor })
+	for (AActor* Actor : { static_cast<AActor*>(Key), static_cast<AActor*>(Fill), static_cast<AActor*>(Character) })
 	{
 		Actor->DispatchBeginPlay();
 	}
@@ -170,9 +156,6 @@ void FCreatorRenderSpec::TearDown()
 	}
 	World = nullptr;
 	Character = nullptr;
-	CameraActor = nullptr;
-	Capture = nullptr;
-	Target = nullptr;
 }
 
 void FCreatorRenderSpec::WhenIdle(const FDoneDelegate& Done)
@@ -198,31 +181,16 @@ void FCreatorRenderSpec::TickWorld(int32 Frames)
 
 bool FCreatorRenderSpec::Shoot(const FString& Name, const CreatorRenderTest::FView& View)
 {
-	const FBox Bounds = Character->GetBodyBounds();
-	const float Height = Bounds.GetSize().Z;
-	const FVector Focus(0.f, 0.f, Bounds.Min.Z + View.FocusFraction * Height);
-	// FOVAngle is horizontal; the image is portrait (600 x 800), so the vertical half-angle is wider.
-	const float TanHalfVertical = FMath::Tan(FMath::DegreesToRadians(0.5f * Capture->FOVAngle)) * (800.f / 600.f);
-	const float Distance = 0.5f * View.FramedFraction * Height / TanHalfVertical;
-	const FVector Dir = FRotator(0.f, View.Yaw, 0.f).Vector(); // subject faces +X
-	const FVector Eye = Focus + Dir * Distance + FVector(0.f, 0.f, 0.05f * Height);
-	CameraActor->SetActorLocationAndRotation(Eye, (Focus - Eye).Rotation());
-	Capture->CaptureScene();
-
-	TArray<FColor> Pixels;
-	FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
-	if (!Resource || !Resource->ReadPixels(Pixels) || Pixels.Num() != Target->SizeX * Target->SizeY)
+	CreatorShots::FView ShotView;
+	ShotView.Yaw = View.Yaw;
+	ShotView.FocusFraction = View.FocusFraction;
+	ShotView.FramedFraction = View.FramedFraction;
+	const bool bSaved = CreatorShots::Capture(World, Character->GetBodyBounds(), ShotView, FPaths::Combine(OutDir, Name + TEXT(".png")), FIntPoint(600, 800), &PostProcess);
+	if (!bSaved)
 	{
-		AddError(FString::Printf(TEXT("could not read back %s"), *Name));
-		return false;
+		AddError(FString::Printf(TEXT("could not save %s"), *Name));
 	}
-	for (FColor& Pixel : Pixels)
-	{
-		Pixel.A = 255;
-	}
-	const FString File = FPaths::Combine(OutDir, Name + TEXT(".png"));
-	const FImageView Image(Pixels.GetData(), Target->SizeX, Target->SizeY);
-	return FImageUtils::SaveImageByExtension(*File, Image);
+	return bSaved;
 }
 
 void FCreatorRenderSpec::RenderPoses(const FString& Prefix, TFunction<void(int32)> OnDone)

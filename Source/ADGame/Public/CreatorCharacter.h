@@ -90,6 +90,9 @@ public:
 	void RunItemBench(int32 Swaps, TFunction<void(const TArray<FString>&)> Done = nullptr);
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 
 protected:
 	virtual void BeginPlay() override;
@@ -119,6 +122,16 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Creator|Items")
 	ECharacterAssemblyBackend AssemblyBackend = ECharacterAssemblyBackend::Mutable;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Editor-only verification hook (M0): setting this on the PIE instance (Details panel or the
+	 * Unreal MCP set_properties tool, which can't type into the console) runs it as a console command
+	 * in this actor's world, e.g. "ad.Item hair hair_ponytail_01". Cleared after running.
+	 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Creator|Debug")
+	FString DebugConsoleCommand;
+#endif
 
 private:
 	void ApplyBodySliders();
