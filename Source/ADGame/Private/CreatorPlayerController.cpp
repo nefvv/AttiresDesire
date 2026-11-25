@@ -154,20 +154,37 @@ void ACreatorPlayerController::OnMouseLook(const FInputActionValue& Value)
 	{
 		return;
 	}
-	const FVector2D Delta = Value.Get<FVector2D>(); // pixels, +Y = mouse moved up
-	if (IsInputKeyDown(EKeys::LeftMouseButton))
+	// Mouse2D only signals that the mouse moved. Its raw delta is in device counts, not screen pixels,
+	// so the drag distance is measured from the cursor position instead (resolution-independent feel).
+	const bool bOrbitDrag = IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton);
+	const bool bPanDrag = !bOrbitDrag && IsInputKeyDown(EKeys::RightMouseButton);
+	const bool bDragging = bOrbitDrag || bPanDrag;
+
+	float CursorX = 0.f, CursorY = 0.f;
+	const bool bHasCursor = GetMousePosition(CursorX, CursorY);
+	const FVector2D Cursor(CursorX, CursorY);
+	const bool bContinuesDrag = bDragging && bWasDragging && bHasCursor;
+	const FVector2D ScreenDelta = bContinuesDrag ? Cursor - LastDragCursor : FVector2D::ZeroVector; // pixels, +Y = down
+	LastDragCursor = Cursor;
+	bWasDragging = bDragging && bHasCursor;
+	if (!bContinuesDrag || ScreenDelta.IsNearlyZero())
+	{
+		return;
+	}
+
+	if (bOrbitDrag)
 	{
 		// Turntable feel: drag right spins the subject right, drag down looks from above.
-		Rig->AddOrbitInput(-Delta.X * MouseOrbitDegreesPerPixel, -Delta.Y * MouseOrbitDegreesPerPixel);
+		Rig->AddOrbitInput(-ScreenDelta.X * MouseOrbitDegreesPerPixel, ScreenDelta.Y * MouseOrbitDegreesPerPixel);
 	}
-	else if (IsInputKeyDown(EKeys::RightMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton))
+	else
 	{
 		int32 SizeX = 0, SizeY = 0;
 		GetViewportSize(SizeX, SizeY);
 		if (SizeY > 0)
 		{
-			// Grab-and-drag: the subject follows the cursor.
-			Rig->AddPanInput(FVector2D(-Delta.X, -Delta.Y) / static_cast<double>(SizeY));
+			// Grab-and-drag: the subject follows the cursor (1:1 at MousePanScale = 1).
+			Rig->AddPanInput(FVector2D(-ScreenDelta.X, ScreenDelta.Y) * MousePanScale / static_cast<double>(SizeY));
 		}
 	}
 }

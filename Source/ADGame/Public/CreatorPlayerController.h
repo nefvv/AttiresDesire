@@ -13,7 +13,7 @@ struct FInputActionValue;
  * Creator stage controller: mouse cursor stays visible (UI comes later), camera input goes to the
  * possessed ACreatorCameraRig. Bindings are built in code (M0 has no input assets yet).
  *
- * Mouse: LMB drag orbit, RMB/MMB drag pan, wheel zoom.
+ * Mouse: LMB/MMB drag orbit, RMB drag pan, wheel zoom.
  * Keyboard: A/D + W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets full/upper/face, F3 stats overlay.
  * Gamepad: right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets.
  */
@@ -29,9 +29,13 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
 
-	/** Degrees of orbit per mouse pixel. */
+	/** Degrees of orbit per pixel of cursor movement (LMB/MMB drag). */
 	UPROPERTY(EditAnywhere, Category = "Creator|Input")
-	float MouseOrbitDegreesPerPixel = 0.3f;
+	float MouseOrbitDegreesPerPixel = 0.5f;
+
+	/** RMB drag pan speed; 1 = the subject stays under the cursor. */
+	UPROPERTY(EditAnywhere, Category = "Creator|Input")
+	float MousePanScale = 1.f;
 
 	/** Orbit speed for keys and sticks, degrees per second. */
 	UPROPERTY(EditAnywhere, Category = "Creator|Input")
@@ -59,6 +63,10 @@ private:
 	void OnPresetUpper();
 	void OnPresetFace();
 	void OnToggleStats();
+
+	/** Cursor position at the previous mouse event while dragging (screen pixels). */
+	FVector2D LastDragCursor = FVector2D::ZeroVector;
+	bool bWasDragging = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
