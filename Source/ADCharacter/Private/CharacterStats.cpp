@@ -60,6 +60,7 @@ FCharacterStats FCharacterStats::FromActor(const AActor* Actor)
 			}
 			const FStaticMeshLODResources& LOD0 = RenderData->LODResources[0];
 			Stats.Triangles += LOD0.GetNumTriangles();
+			Stats.RenderedTriangles += LOD0.GetNumTriangles();
 			Stats.Sections += LOD0.Sections.Num();
 		}
 		else if (const USkinnedMeshComponent* SkinnedComp = Cast<USkinnedMeshComponent>(Component))
@@ -72,6 +73,10 @@ FCharacterStats FCharacterStats::FromActor(const AActor* Actor)
 			}
 			const FSkeletalMeshLODRenderData& LOD0 = RenderData->LODRenderData[0];
 			Stats.Triangles += static_cast<int32>(LOD0.GetTotalFaces());
+			const int32 Rendered = FMath::Clamp(SkinnedComp->GetPredictedLODLevel(), 0, RenderData->LODRenderData.Num() - 1);
+			Stats.RenderedLOD = FMath::Max(Stats.RenderedLOD, Rendered);
+			Stats.RenderedTriangles += static_cast<int32>(RenderData->LODRenderData[Rendered].GetTotalFaces());
+			Stats.LODCount = Stats.LODCount == 0 ? RenderData->LODRenderData.Num() : FMath::Min(Stats.LODCount, RenderData->LODRenderData.Num());
 			Stats.Sections += LOD0.RenderSections.Num();
 			Stats.Bones = FMath::Max(Stats.Bones, Asset->GetRefSkeleton().GetNum());
 		}

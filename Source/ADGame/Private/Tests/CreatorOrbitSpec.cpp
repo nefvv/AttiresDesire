@@ -199,6 +199,53 @@ void FCreatorOrbitSpec::Define()
 		});
 	});
 
+	Describe("Rescale", [this]()
+	{
+		It("keeps the view relative to a taller subject", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(0, 0, 160);   // face height on a 175 cm subject
+			State.Distance = 90.f;
+			State.Elevation = 2.f;
+			State.Yaw = 30.f;
+			FCreatorSubjectFrame Tall = Subject;
+			Tall.Height = 200.f;
+			Tall.Radius = Subject.Radius * 200.f / 175.f;
+
+			CreatorOrbit::Rescale(State, Subject, Tall, Limits);
+			TestEqual(TEXT("focus follows the face"), State.Focus.Z, 160.0 * 200.0 / 175.0, 0.01);
+			TestEqual(TEXT("distance scales"), State.Distance, 90.f * 200.f / 175.f, 0.01f);
+			TestEqual(TEXT("yaw kept"), State.Yaw, 30.f);
+			TestEqual(TEXT("elevation kept"), State.Elevation, 2.f);
+		});
+
+		It("follows a subject that moved and clamps to the new limits", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(10, 0, 100);
+			State.Distance = Limits.MinDistance;
+			FCreatorSubjectFrame Small = Subject;
+			Small.Base = FVector(50, 0, 0);
+			Small.Height = 87.5f;
+
+			CreatorOrbit::Rescale(State, Subject, Small, Limits);
+			TestEqual(TEXT("focus relative to the new base"), State.Focus.Z, 50.0, 0.01);
+			TestEqual(TEXT("focus x moved with the base"), State.Focus.X, 55.0, 0.01);
+			TestEqual(TEXT("distance clamped to MinDistance"), State.Distance, Limits.MinDistance);
+		});
+
+		It("is a no-op for an unchanged subject", [this]()
+		{
+			FCreatorOrbitState State;
+			State.Focus = FVector(0, 0, 120);
+			State.Distance = 250.f;
+			const FCreatorOrbitState Before = State;
+			CreatorOrbit::Rescale(State, Subject, Subject, Limits);
+			TestTrue(TEXT("focus"), State.Focus.Equals(Before.Focus, 1e-3));
+			TestEqual(TEXT("distance"), State.Distance, Before.Distance, 1e-3f);
+		});
+	});
+
 	Describe("Floor", [this]()
 	{
 		It("lifts a camera that would be under the floor to the minimum height", [this]()

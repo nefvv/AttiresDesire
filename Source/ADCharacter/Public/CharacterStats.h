@@ -28,6 +28,12 @@ struct ADCHARACTER_API FCharacterStats
 	int32 Triangles = 0;
 	/** LOD0 render sections over all components (≈ base-pass draw calls without outlines). Budget ≤ 12. */
 	int32 Sections = 0;
+	/** Highest LOD index currently rendered by a skinned component (-1 if none). */
+	int32 RenderedLOD = -1;
+	/** Triangles of the LODs currently rendered (skinned: predicted LOD, static: LOD0). */
+	int32 RenderedTriangles = 0;
+	/** Number of LODs of the skinned meshes (minimum over components; spec §7.3 asks for 2). */
+	int32 LODCount = 0;
 	/** Bones of the largest skeleton on the actor. Budget ≤ 160. */
 	int32 Bones = 0;
 	/** Resident memory of unique textures used by the components' materials. Budget ≤ 400 MB (High). */

@@ -68,6 +68,14 @@ namespace CreatorOrbit
 		KeepAboveFloor(State, Limits, Subject);
 	}
 
+	void Rescale(FCreatorOrbitState& State, const FCreatorSubjectFrame& Old, const FCreatorSubjectFrame& New, const FCreatorOrbitLimits& Limits)
+	{
+		const float Ratio = New.Height / FMath::Max(Old.Height, 1.f);
+		State.Focus = New.Base + (State.Focus - Old.Base) * Ratio;
+		State.Distance *= Ratio;
+		Clamp(State, Limits, New);
+	}
+
 	FRotator GetRotation(const FCreatorOrbitState& State, const FCreatorSubjectFrame& Subject)
 	{
 		// Yaw 0: the camera stands in front of the subject and looks back at it.

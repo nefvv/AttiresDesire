@@ -136,6 +136,9 @@ void ACreatorHUD::RebuildLines()
 	Lines.Add({ FText::Format(LOCTEXT("TrisLine", "Character tris {0} / {1}   meshes {2}"),
 		FText::AsNumber(S.Triangles), FText::AsNumber(CharacterBudget::MaxTriangles), FText::AsNumber(S.MeshComponents)),
 		S.Triangles > CharacterBudget::MaxTriangles });
+	Lines.Add({ FText::Format(LOCTEXT("LodLine", "Rendering LOD {0} of {1} ({2} tris)"),
+		FText::AsNumber(S.RenderedLOD), FText::AsNumber(S.LODCount), FText::AsNumber(S.RenderedTriangles)),
+		S.LODCount > 0 && S.LODCount < 2 });
 	Lines.Add({ FText::Format(LOCTEXT("SectionsLine", "Sections {0} / {1}   Bones {2} / {3}"),
 		FText::AsNumber(S.Sections), FText::AsNumber(CharacterBudget::MaxSections),
 		FText::AsNumber(S.Bones), FText::AsNumber(CharacterBudget::MaxBones)),

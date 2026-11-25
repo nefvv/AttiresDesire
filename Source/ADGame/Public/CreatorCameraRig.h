@@ -5,6 +5,7 @@
 #include "CreatorOrbit.h"
 #include "CreatorCameraRig.generated.h"
 
+class ACreatorCharacter;
 class UCameraComponent;
 
 /**
@@ -29,7 +30,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
 	AActor* GetSubject() const { return Subject; }
 
-	/** Re-reads the subject's bounds (call after body shape changes, e.g. the height slider). */
+	/**
+	 * Re-reads the subject's size and keeps the current view relative to it (CreatorOrbit::Rescale).
+	 * Called automatically when an ACreatorCharacter subject broadcasts OnBodyChanged.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
 	void RefreshSubjectFrame();
 
@@ -67,6 +71,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, Category = "Creator|Camera")
 	TObjectPtr<UCameraComponent> Camera;
@@ -97,6 +102,9 @@ protected:
 
 private:
 	void ApplyStateToCamera();
+	FCreatorSubjectFrame ComputeSubjectFrame() const;
+	void HandleSubjectBodyChanged(ACreatorCharacter* Character);
+	void UnbindSubject();
 	void CancelBlend();
 	float GetViewAspectRatio() const;
 
@@ -104,6 +112,8 @@ private:
 	TObjectPtr<AActor> Subject;
 
 	FCreatorSubjectFrame SubjectFrame;
+	bool bHasSubjectFrame = false;
+	FDelegateHandle BodyChangedHandle;
 	FCreatorOrbitState State;
 	FCreatorOrbitState BlendFrom;
 	FCreatorOrbitState BlendTo;

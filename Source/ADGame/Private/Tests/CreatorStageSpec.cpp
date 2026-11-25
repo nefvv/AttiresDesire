@@ -4,6 +4,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "CreatorGameMode.h"
 #include "CreatorStageActors.h"
+#include "Engine/DataTable.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/Level.h"
 #include "Engine/Light.h"
@@ -85,6 +86,43 @@ void FCreatorStageSpec::Define()
 			Rig->AddOrbitInput(10.f, 0.f);
 			TestFalse(TEXT("Blend cancelled"), Rig->IsBlending());
 			TestEqual(TEXT("Yaw applied"), Rig->GetOrbitState().Yaw, 10.f, 0.01f);
+		});
+	});
+
+	Describe("Rig with the base body", [this]()
+	{
+		It("refits the camera when the height slider changes", [this]()
+		{
+			USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA.SK_BodyA"));
+			UDataTable* Sliders = LoadObject<UDataTable>(nullptr, TEXT("/Game/AttiresDesire/Characters/Base/BodyA/DT_BodySliders.DT_BodySliders"));
+			if (!TestNotNull(TEXT("SK_BodyA"), Mesh) || !TestNotNull(TEXT("DT_BodySliders"), Sliders))
+			{
+				return;
+			}
+			UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false, TEXT("ADCreatorBodyTestWorld"));
+			ACreatorCharacter* Character = TestWorld->SpawnActor<ACreatorCharacter>(FVector::ZeroVector, FRotator::ZeroRotator);
+			ACreatorCameraRig* BodyRig = TestWorld->SpawnActor<ACreatorCameraRig>(FVector(500, 0, 100), FRotator::ZeroRotator);
+			Character->SetBody(Mesh, Sliders);
+			BodyRig->SetSubject(Character);
+
+			const FCreatorSubjectFrame Neutral = BodyRig->GetSubjectFrame();
+			TestEqual(TEXT("neutral body height (not the inflated render bounds)"), Neutral.Height, 159.1f, 0.5f);
+			TestEqual(TEXT("feet on the floor"), Neutral.Base.Z, 0.0, 0.5);
+
+			BodyRig->ApplyPreset(ECreatorCameraPreset::Face, /*bInstant*/ true);
+			const FCreatorOrbitState FaceBefore = BodyRig->GetOrbitState();
+
+			TestTrue(TEXT("height slider"), Character->SetBodySlider(TEXT("height"), 1.f));
+			const FCreatorSubjectFrame Tall = BodyRig->GetSubjectFrame();
+			TestEqual(TEXT("frame follows the bone scale"), Tall.Height, 179.1f, 0.6f);
+			TestEqual(TEXT("feet still on the floor"), Tall.Base.Z, 0.0, 0.5);
+
+			const float Ratio = Tall.Height / Neutral.Height;
+			const FCreatorOrbitState FaceAfter = BodyRig->GetOrbitState();
+			TestEqual(TEXT("face focus moves up with the body"), FaceAfter.Focus.Z, FaceBefore.Focus.Z * Ratio, 0.5);
+			TestEqual(TEXT("distance scales with the body"), FaceAfter.Distance, FaceBefore.Distance * Ratio, 0.5f);
+
+			TestWorld->DestroyWorld(false);
 		});
 	});
 

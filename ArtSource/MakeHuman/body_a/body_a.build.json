@@ -17,20 +17,24 @@
     "weight": {
       "macro": "weight",
       "macro_at_min": 0.0,
-      "macro_at_max": 1.0,
-      "regrounded": false
+      "macro_at_max": 1.0
     },
     "chest": {
       "macro": "cupsize",
       "macro_at_min": 0.0,
-      "macro_at_max": 1.0,
-      "regrounded": false
-    },
+      "macro_at_max": 1.0
+    }
+  },
+  "bone_scale_sliders": {
     "height": {
       "macro": "height",
       "macro_at_min": 0.3,
       "macro_at_max": 0.65,
-      "regrounded": true
+      "neutral_height_m": 1.5912,
+      "height_m_at_min": 1.4532,
+      "scale_at_min": 0.91324,
+      "height_m_at_max": 1.7915,
+      "scale_at_max": 1.12584
     }
   },
   "rig": "game_engine",
@@ -54,9 +58,7 @@
       "weight_min",
       "weight_max",
       "chest_min",
-      "chest_max",
-      "height_min",
-      "height_max"
+      "chest_max"
     ]
   }
 }
