@@ -46,6 +46,7 @@ Docs/                   requirements.md, spec.md, art-style-guide.md
 ./Scripts/validate.ps1       # Unreal data validation (asset validators: budgets, licenses, naming)
 ./Scripts/perf.ps1           # performance run on L_PerfTest, compares against spec §7 budgets
 ./Scripts/package.ps1        # Shipping build + item catalog export (CI / tags only)
+./Scripts/vscode.ps1         # regenerate the VS Code workspace (UBT -VSCode); run after adding source files/modules
 
 cd Backend; supabase start; supabase db reset   # local backend
 supabase migration new <name>

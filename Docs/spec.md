@@ -105,7 +105,7 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 │  └─ licenses/                   saved terms, licenses, contracts (FR-133)
 ├─ Scripts/
 │  ├─ Editor/                     Unreal Python editor scripts (import, setup, batch operations)
-│  ├─ build.ps1, test.ps1, validate.ps1, package.ps1, perf.ps1
+│  ├─ build.ps1, test.ps1, validate.ps1, package.ps1, perf.ps1, vscode.ps1
 │  └─ ci/
 └─ Docs/
    ├─ requirements.md, spec.md
@@ -688,6 +688,7 @@ Wrapper scripts in `Scripts/` call the standard Unreal tools:
 | `validate.ps1` | `UnrealEditor-Cmd.exe <uproject> -run=DataValidation` |
 | `package.ps1` | `RunUAT.bat BuildCookRun -project=<uproject> -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=Build/` + catalog export/upload |
 | `perf.ps1` | Launches `L_PerfTest` with CSV profiler, compares against budgets (§7) |
+| `vscode.ps1` | `UnrealBuildTool.exe -projectfiles -project=<uproject> -game -VSCode` (VS Code is the project's source code editor; workspace files are generated, not committed) |
 
 All scripts find the engine via the `UE_ROOT` environment variable (fallback: the launcher install path from the registry) and exit non-zero on failure.
 
