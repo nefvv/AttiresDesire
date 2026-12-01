@@ -1,0 +1,239 @@
+{
+  "source": "Seed-san.vrm",
+  "model": "Seed-san",
+  "authors": [
+    "VirtualCast, Inc."
+  ],
+  "license_url": "https://vrm.dev/licenses/1.0/",
+  "vrm_meta": {
+    "allowAntisocialOrHateUsage": true,
+    "allowExcessivelySexualUsage": true,
+    "allowExcessivelyViolentUsage": true,
+    "allowPoliticalOrReligiousUsage": true,
+    "allowRedistribution": true,
+    "authors": [
+      "VirtualCast, Inc."
+    ],
+    "avatarPermission": "everyone",
+    "commercialUsage": "corporation",
+    "copyrightInformation": "VirtualCast, Inc.",
+    "creditNotation": "required",
+    "licenseUrl": "https://vrm.dev/licenses/1.0/",
+    "modification": "allowModificationRedistribution",
+    "name": "Seed-san",
+    "thumbnailImage": 14,
+    "version": "1"
+  },
+  "blender_version": "5.3.0",
+  "height_cm": 158.0,
+  "triangles": 45058,
+  "bones": 141,
+  "material_slots": [
+    "anim_logo",
+    "arm_mat",
+    "arm_plastic",
+    "armgear_plastic",
+    "backpack_metal",
+    "backpack_nm",
+    "backpack_plastic",
+    "body_bake",
+    "body_nm",
+    "eye",
+    "eye_trans",
+    "glass",
+    "green_emit",
+    "hair",
+    "huku_bake",
+    "robo_face",
+    "wear_metal"
+  ],
+  "materials": {
+    "hair": {
+      "index": 0,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_00_hair.png"
+    },
+    "huku_bake": {
+      "index": 1,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_02_wear.png"
+    },
+    "body_bake": {
+      "index": 2,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_04_body.png"
+    },
+    "eye": {
+      "index": 3,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_07_faceparts.png"
+    },
+    "eye_trans": {
+      "index": 4,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "BLEND",
+      "texture": "T_SeedSan_07_faceparts.png"
+    },
+    "arm_mat": {
+      "index": 5,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_08_robo_arm.png"
+    },
+    "arm_plastic": {
+      "index": 6,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_08_robo_arm.png"
+    },
+    "green_emit": {
+      "index": 7,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_10_backpack.png"
+    },
+    "body_nm": {
+      "index": 8,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_04_body.png"
+    },
+    "wear_metal": {
+      "index": 9,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_02_wear.png"
+    },
+    "armgear_plastic": {
+      "index": 10,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_02_wear.png"
+    },
+    "robo_face": {
+      "index": 11,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_12_planekun_face.png"
+    },
+    "glass": {
+      "index": 12,
+      "color": [
+        0.0355051458,
+        0.0355051458,
+        0.0355051458,
+        0.5529412
+      ],
+      "alphaMode": "BLEND",
+      "texture": null
+    },
+    "backpack_metal": {
+      "index": 13,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_10_backpack.png"
+    },
+    "backpack_nm": {
+      "index": 14,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_10_backpack.png"
+    },
+    "backpack_plastic": {
+      "index": 15,
+      "color": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": "T_SeedSan_10_backpack.png"
+    },
+    "anim_logo": {
+      "index": 16,
+      "color": [
+        0.0189311951,
+        0.171282873,
+        0.278900445,
+        1
+      ],
+      "alphaMode": "OPAQUE",
+      "texture": null
+    }
+  }
+}
