@@ -33,7 +33,7 @@ namespace CreatorShots
 		Target->InitAutoFormat(Size.X, Size.Y);
 		Target->UpdateResourceImmediate(true);
 		Capture->TextureTarget = Target;
-		Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+		Capture->CaptureSource = View.bWorldNormal ? ESceneCaptureSource::SCS_Normal : ESceneCaptureSource::SCS_FinalColorLDR;
 		Capture->bCaptureEveryFrame = false;
 		Capture->bCaptureOnMovement = false;
 		Capture->FOVAngle = 30.f;

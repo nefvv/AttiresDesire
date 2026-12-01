@@ -8,8 +8,19 @@
 class ACreatorCharacter;
 class UDataTable;
 class UItemDefinition;
+class UToonLookSettings;
 struct FBodySliderRow;
 struct FItemBenchState;
+
+/** Result of ACreatorCharacter::RunItemBench. */
+struct FItemBenchResult
+{
+	/** Summary lines (also logged). */
+	TArray<FString> Lines;
+	/** Latencies in ms per key ("hair", "hair (cold)", "top", "top off", ...). */
+	TMap<FString, TArray<double>> Samples;
+	int32 Failures = 0;
+};
 class USkeletalMesh;
 class USkeletalMeshComponent;
 
@@ -87,7 +98,7 @@ public:
 	 * Swaps items Swaps times, one after the other (each waits for the previous): alternates the hair
 	 * styles, and puts the top on / off. Logs latency statistics per slot; Done gets the log lines.
 	 */
-	void RunItemBench(int32 Swaps, TFunction<void(const TArray<FString>&)> Done = nullptr);
+	void RunItemBench(int32 Swaps, TFunction<void(const FItemBenchResult&)> Done = nullptr);
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 #if WITH_EDITOR
@@ -123,6 +134,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Creator|Items")
 	ECharacterAssemblyBackend AssemblyBackend = ECharacterAssemblyBackend::Mutable;
 
+	/** Toon look variants (DA_ToonLook, spec §6.1). Loaded with the level; applied by UCreatorLookSubsystem in play. */
+	UPROPERTY(EditAnywhere, Category = "Creator|Look")
+	TObjectPtr<UToonLookSettings> LookSettings;
+
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Editor-only verification hook (M0): setting this on the PIE instance (Details panel or the
@@ -138,6 +153,8 @@ private:
 	/** Applies one slider to the body and, for morph sliders, to the item components. False if the body lacks it. */
 	bool ApplyBodySlider(const FBodySliderRow& Row, float V);
 	void CreateAssembler(const TMap<EItemSlot, FName>& InitialItems);
+	/** Registers the current mesh components with the look subsystem (after play start and every mesh change). */
+	void RefreshLook();
 	void RunBenchStep(TSharedRef<FItemBenchState> State);
 
 	UPROPERTY(Transient)

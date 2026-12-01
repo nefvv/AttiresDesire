@@ -7,7 +7,7 @@ public class ADGame : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "ADCore", "ADCharacter" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "DeveloperSettings", "ADCore", "ADCharacter" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "RHI", "ImageCore" });
 	}
 }
