@@ -333,11 +333,11 @@ void APerfTestDirector::Finish(TSharedRef<FPerfRunState> State)
 
 	const FString Dir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Perf")));
 	IFileManager::Get().MakeDirectory(*Dir, true);
-	FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *FPaths::Combine(Dir, TEXT("perf_result.md")));
+	FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *FPaths::Combine(Dir, TEXT("perf_result.md")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	const FLatencyStats Baseline = FLatencyStats::FromSamples(State->Phases.IsEmpty() ? TArray<double>() : State->Phases[0].Frame);
 	const FString Json = FString::Printf(TEXT("{\"pass\": %s, \"failures\": %d, \"baselineFrameMs\": %.3f, \"swapP95Ms\": %.2f, \"memoryGrowthMB\": %.1f, \"triangles\": %d, \"sections\": %d}\n"),
 		Failures.IsEmpty() ? TEXT("true") : TEXT("false"), Failures.Num(), Baseline.AvgMs, Swap.P95Ms, Growth, Stats.Triangles, Stats.Sections);
-	FFileHelper::SaveStringToFile(Json, *FPaths::Combine(Dir, TEXT("perf_result.json")));
+	FFileHelper::SaveStringToFile(Json, *FPaths::Combine(Dir, TEXT("perf_result.json")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	for (const FString& Line : Lines)
 	{
 		UE_LOG(LogADGame, Display, TEXT("%s"), *Line);

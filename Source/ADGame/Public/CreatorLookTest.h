@@ -29,5 +29,5 @@ public:
 
 	/** Yaw of the mesh so it faces the camera like the character (+X). */
 	UPROPERTY(Config, EditAnywhere, Category = "Look Test")
-	float Yaw = 0.f;
+	float Yaw = -90.f;
 };

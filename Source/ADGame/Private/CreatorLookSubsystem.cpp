@@ -241,6 +241,20 @@ void UCreatorLookSubsystem::ApplyAntiAliasing()
 void UCreatorLookSubsystem::SetVariant(const FLookVariant& NewVariant)
 {
 	Variant = NewVariant;
+	if (IsForwardShading())
+	{
+		// B and the post outline's creases read the GBuffer (diffuse color, world normal), which forward shading doesn't write.
+		if (Variant.Shading == ECharacterShading::ToonPostProcess)
+		{
+			UE_LOG(LogADGame, Warning, TEXT("ad.Look: cel post-process (B) needs deferred shading (GBuffer). Using toon material (A)."));
+			Variant.Shading = ECharacterShading::ToonMaterial;
+		}
+		if (Variant.Outline == ECharacterOutline::PostProcess)
+		{
+			UE_LOG(LogADGame, Warning, TEXT("ad.Look: the post-process outline needs deferred shading (GBuffer). Using the inverted hull."));
+			Variant.Outline = ECharacterOutline::InvertedHull;
+		}
+	}
 	ApplyAntiAliasing();
 	for (FLookTarget& Target : Targets)
 	{
@@ -373,7 +387,8 @@ namespace
 			for (int32 Index = 0; Index < Bones.GetNum(); ++Index)
 			{
 				const FString Name = Bones.GetBoneName(Index).ToString();
-				if (Name.EndsWith(TEXT("_Head")) || Name.Equals(TEXT("head"), ESearchCase::IgnoreCase))
+				// VRoid: J_Bip_C_Head; Seed-san: "head", which the FBX import renames to "head-1".
+				if (Name.EndsWith(TEXT("_Head")) || Name.Equals(TEXT("head"), ESearchCase::IgnoreCase) || Name.StartsWith(TEXT("head-"), ESearchCase::IgnoreCase))
 				{
 					OutHead = Mesh->GetBoneLocation(Bones.GetBoneName(Index));
 					return true;
@@ -508,9 +523,18 @@ void UCreatorLookSubsystem::RunBench(int32 MeasureFrames, TFunction<void(const T
 	using S = ECharacterShading;
 	using O = ECharacterOutline;
 	using A = ELookAntiAliasing;
-	const A Ref = IsForwardShading() ? A::MSAA : A::TSR;
-	State->Groups.Add({ TEXT("shading"), { { S::Lit, O::None, Ref }, { S::ToonMaterial, O::None, Ref }, { S::ToonPostProcess, O::None, Ref } } });
-	State->Groups.Add({ TEXT("outline"), { { S::ToonMaterial, O::None, Ref }, { S::ToonMaterial, O::InvertedHull, Ref }, { S::ToonMaterial, O::PostProcess, Ref } } });
+	const bool bForward = IsForwardShading();
+	const A Ref = bForward ? A::MSAA : A::TSR;
+	// Forward shading has no GBuffer: B and the post outline are deferred-only (SetVariant falls back).
+	TArray<FLookVariant> Shading = { { S::Lit, O::None, Ref }, { S::ToonMaterial, O::None, Ref } };
+	TArray<FLookVariant> Outline = { { S::ToonMaterial, O::None, Ref }, { S::ToonMaterial, O::InvertedHull, Ref } };
+	if (!bForward)
+	{
+		Shading.Add({ S::ToonPostProcess, O::None, Ref });
+		Outline.Add({ S::ToonMaterial, O::PostProcess, Ref });
+	}
+	State->Groups.Add({ TEXT("shading"), Shading });
+	State->Groups.Add({ TEXT("outline"), Outline });
 	TArray<FLookVariant> AA = { { S::ToonMaterial, O::InvertedHull, A::TSR }, { S::ToonMaterial, O::InvertedHull, A::TAA }, { S::ToonMaterial, O::InvertedHull, A::FXAA } };
 	if (IsForwardShading())
 	{
@@ -667,7 +691,7 @@ void UCreatorLookSubsystem::FinishBench(TSharedRef<FLookBenchState> State)
 		}
 	}
 	const FString Table = FPaths::Combine(State->Dir, IsForwardShading() ? TEXT("bench_forward.md") : TEXT("bench.md"));
-	FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *Table);
+	FFileHelper::SaveStringToFile(FString::Join(Lines, TEXT("\n")) + TEXT("\n"), *Table, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	for (const FString& Line : Lines)
 	{
 		UE_LOG(LogADGame, Display, TEXT("%s"), *Line);
