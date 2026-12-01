@@ -2,6 +2,8 @@
 #include "CharacterMaterials.h"
 #include "Engine/SkeletalMesh.h"
 #include "ItemDefinition.h"
+#include "Materials/Material.h"
+#include "ToonLook.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -40,6 +42,24 @@ void FCharacterMaterialsSpec::Define()
 			{
 				AddError(Problem + TEXT(" (parent it to M_Placeholder: Scripts/Editor/placeholder_material.py)"));
 			}
+		}
+
+		// Toon surface materials are applied to the same meshes (spec §6.1).
+		if (const UToonLookSettings* Look = LoadObject<UToonLookSettings>(nullptr, TEXT("/Game/AttiresDesire/Materials/Toon/DA_ToonLook.DA_ToonLook")))
+		{
+			for (const UMaterialInterface* Material : { Look->ToonMaterial.Get(), Look->ToonMaterialMasked.Get(), Look->HullOutlineMaterial.Get() })
+			{
+				const UMaterial* Base = Material ? Material->GetMaterial_Concurrent() : nullptr;
+				if (!TestNotNull(TEXT("Toon material"), Base)) { continue; }
+				for (const EMaterialUsage Usage : CharacterMaterials::RequiredUsages())
+				{
+					TestTrue(*FString::Printf(TEXT("%s has usage %d"), *Base->GetName(), static_cast<int32>(Usage)), Base->GetUsageByFlag(Usage));
+				}
+			}
+		}
+		else
+		{
+			AddError(TEXT("DA_ToonLook missing (Scripts/Editor/create_toon_materials.py)"));
 		}
 	});
 }

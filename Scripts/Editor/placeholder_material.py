@@ -1,13 +1,18 @@
-"""Placeholder master material for body and item material instances (until the toon materials, D16).
+"""Placeholder master materials for body, item and look-test material instances (until the toon materials, D16).
 
 Engine materials like /Engine/BasicShapes/BasicShapeMaterial can't carry the usage flags our meshes
 need, and the editor only sets missing flags on the fly for saved meshes: Mutable's generated
 (transient) meshes then render with the default material ("Material with missing usage flag was
-applied to skeletal mesh /Engine/Transient..."). M_Placeholder is a project material with the flags
-set (USAGE_FLAGS), used as parent by every placeholder material instance.
+applied to skeletal mesh /Engine/Transient..."). M_Placeholder (opaque) and M_PlaceholderMasked
+(cut-out by the texture's alpha) are project materials with the flags set (USAGE_FLAGS), used as
+parents by every placeholder material instance.
 
-As a module (import scripts): ensure_master(), ensure_instance(dest, name, linear_color).
-As a script (idempotent): creates/updates M_Placeholder and reparents every material instance under
+Parameters (shared with the toon materials, ToonMaterials:: in C++): Color (vector) x BaseColorTexture
+(texture, default white).
+
+As a module (import scripts): ensure_master(masked=False), ensure_instance(dest, name, linear_color,
+texture=None, masked=False).
+As a script (idempotent): creates/updates both masters and reparents every material instance under
 /Game/AttiresDesire whose parent is BasicShapeMaterial:
     ./Scripts/run_editor_script.ps1 Scripts/Editor/placeholder_material.py
 """
@@ -16,9 +21,12 @@ import unreal
 
 MASTER_DIR = "/Game/AttiresDesire/Materials"
 MASTER_NAME = "M_Placeholder"
+MASKED_NAME = "M_PlaceholderMasked"
 MASTER_PATH = f"{MASTER_DIR}/{MASTER_NAME}"
 LEGACY_PARENT = "/Engine/BasicShapes/BasicShapeMaterial"
 COLOR_PARAMETER = "Color"
+TEXTURE_PARAMETER = "BaseColorTexture"
+WHITE = "/Engine/EngineResources/WhiteSquareTexture"
 
 # Everything a character material is rendered with: skinned meshes (body, items, Mutable's generated
 # mesh) with morph targets (body slider morphs). Keep in sync with CharacterMaterials::RequiredUsages (C++ test).
@@ -35,22 +43,39 @@ def save(asset):
         raise RuntimeError(f"could not save {asset.get_path_name()}; is the file locked (git lfs lock)?")
 
 
-def ensure_master():
+def _build_graph(mat, masked):
     mel = unreal.MaterialEditingLibrary
+    mel.delete_all_material_expressions(mat)
+    color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -600, -100)
+    color.set_editor_property("parameter_name", COLOR_PARAMETER)
+    color.set_editor_property("default_value", unreal.LinearColor(0.5, 0.5, 0.5, 1.0))
+    tex = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -600, 100)
+    tex.set_editor_property("parameter_name", TEXTURE_PARAMETER)
+    tex.set_editor_property("texture", unreal.load_asset(WHITE))
+    mul = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 0)
+    mel.connect_material_expressions(color, "", mul, "A")
+    mel.connect_material_expressions(tex, "RGB", mul, "B")
+    mel.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -300, 250)
+    rough.set_editor_property("r", 0.7)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    if masked:
+        mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        mel.connect_material_property(tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+
+def ensure_master(masked=False):
+    mel = unreal.MaterialEditingLibrary
+    name = MASKED_NAME if masked else MASTER_NAME
+    path = f"{MASTER_DIR}/{name}"
     changed = False
-    if unreal.EditorAssetLibrary.does_asset_exist(MASTER_PATH):
-        mat = unreal.load_asset(MASTER_PATH)
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        mat = unreal.load_asset(path)
     else:
-        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(MASTER_NAME, MASTER_DIR, unreal.Material, unreal.MaterialFactoryNew())
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, MASTER_DIR, unreal.Material, unreal.MaterialFactoryNew())
         changed = True
-    if COLOR_PARAMETER not in [str(n) for n in mel.get_vector_parameter_names(mat)]:
-        color = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -400, 0)
-        color.set_editor_property("parameter_name", COLOR_PARAMETER)
-        color.set_editor_property("default_value", unreal.LinearColor(0.5, 0.5, 0.5, 1.0))
-        mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
-        rough = mel.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 250)
-        rough.set_editor_property("r", 0.7)
-        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    if TEXTURE_PARAMETER not in [str(n) for n in mel.get_texture_parameter_names(mat)]:
+        _build_graph(mat, masked)
         changed = True
     for usage, prop in zip(USAGE_FLAGS, USAGE_PROPERTIES):
         if not mat.get_editor_property(prop):
@@ -59,12 +84,13 @@ def ensure_master():
     if changed:
         mel.recompile_material(mat)
         save(mat)
-        log(f"updated {MASTER_PATH} (usage flags: {', '.join(USAGE_PROPERTIES)})")
+        log(f"updated {path} (Color x {TEXTURE_PARAMETER}, usage flags: {', '.join(USAGE_PROPERTIES)})")
     return mat
 
 
-def ensure_instance(dest, name, color):
-    """Material instance dest/name of M_Placeholder with Color = color (LinearColor). Saves only when changed."""
+def ensure_instance(dest, name, color, texture=None, masked=False):
+    """Material instance dest/name of M_Placeholder(Masked) with Color = color (LinearColor) and an
+    optional BaseColorTexture. Saves only when changed."""
     path = f"{dest}/{name}"
     mel = unreal.MaterialEditingLibrary
     changed = False
@@ -74,13 +100,16 @@ def ensure_instance(dest, name, color):
         mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
             name, dest, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         changed = True
-    master = ensure_master()
+    master = ensure_master(masked)
     if mi.get_editor_property("parent") != master:
         mel.set_material_instance_parent(mi, master)
         changed = True
     current = mel.get_material_instance_vector_parameter_value(mi, COLOR_PARAMETER)
     if not all(abs(getattr(current, c) - getattr(color, c)) < 1e-4 for c in ("r", "g", "b", "a")):
         mel.set_material_instance_vector_parameter_value(mi, COLOR_PARAMETER, color)
+        changed = True
+    if texture is not None and mel.get_material_instance_texture_parameter_value(mi, TEXTURE_PARAMETER) != texture:
+        mel.set_material_instance_texture_parameter_value(mi, TEXTURE_PARAMETER, texture)
         changed = True
     if changed:
         save(mi)
@@ -90,6 +119,7 @@ def ensure_instance(dest, name, color):
 def reparent_legacy_instances():
     """Moves existing instances from BasicShapeMaterial to M_Placeholder, keeping their Color."""
     master = ensure_master()
+    ensure_master(masked=True)
     mel = unreal.MaterialEditingLibrary
     moved = []
     for path in unreal.EditorAssetLibrary.list_assets("/Game/AttiresDesire", recursive=True):

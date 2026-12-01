@@ -9,7 +9,11 @@ Run in the editor (Python console, MCP) or headless:
 Contents: key (directional), fill (point) and rim (spot) light, a low sky light for ambient,
 ACreatorBackdrop, ACreatorCharacter with the base body SK_BodyA + DT_BodySliders and, if built,
 CO_Character + all item definitions (Scripts/Editor/build_character_object.py), player start,
-unbound post-process volume (manual exposure, subtle bloom), game mode override ACreatorGameMode.
+unbound post-process volume (manual exposure, subtle bloom), game mode override ACreatorGameMode,
+the toon look settings DA_ToonLook on the character (Scripts/Editor/create_toon_materials.py).
+
+Then L_PerfTest (spec §7.6) is rebuilt as a copy of the stage plus an APerfTestDirector, which runs
+the scripted performance sequence when the game starts with -perftest (Scripts/perf.ps1).
 """
 
 import unreal
@@ -19,6 +23,8 @@ BODY_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA"
 SLIDERS_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/DT_BodySliders"
 CHARACTER_OBJECT_PATH = "/Game/AttiresDesire/Characters/Base/CO_Character"
 ITEMS_ROOT = "/Game/AttiresDesire/Items"
+LOOK_SETTINGS_PATH = "/Game/AttiresDesire/Materials/Toon/DA_ToonLook"
+PERF_MAP_PATH = "/Game/AttiresDesire/Maps/L_PerfTest"
 STAGE_TAG = "ADStage"
 
 
@@ -146,6 +152,12 @@ def build_character(actor_subsystem):
     else:
         log("CO_Character not built yet: the character has no items")
 
+    if unreal.EditorAssetLibrary.does_asset_exist(LOOK_SETTINGS_PATH):
+        character.set_editor_property("look_settings", unreal.load_asset(LOOK_SETTINGS_PATH))
+        log("character look settings: DA_ToonLook")
+    else:
+        log("DA_ToonLook not built yet: no toon look variants")
+
 
 def main():
     level_subsystem = open_or_create_map()
@@ -165,6 +177,23 @@ def main():
     if not level_subsystem.save_current_level():
         raise RuntimeError("could not save the level")
     log(f"saved {MAP_PATH}")
+    build_perf_map(level_subsystem)
+
+
+def build_perf_map(level_subsystem):
+    """L_PerfTest = the stage (same lights, character, items, look) + the perf director."""
+    if unreal.EditorAssetLibrary.does_asset_exist(PERF_MAP_PATH):
+        if not unreal.EditorAssetLibrary.delete_asset(PERF_MAP_PATH):
+            raise RuntimeError(f"could not replace {PERF_MAP_PATH}; is the file locked (git lfs lock)?")
+    if not unreal.EditorAssetLibrary.duplicate_asset(MAP_PATH, PERF_MAP_PATH):
+        raise RuntimeError(f"could not create {PERF_MAP_PATH}")
+    if not level_subsystem.load_level(PERF_MAP_PATH):
+        raise RuntimeError(f"could not load {PERF_MAP_PATH}")
+    actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    spawn(actor_subsystem, unreal.PerfTestDirector, "PerfTestDirector", unreal.Vector(0, -300, 0))
+    if not level_subsystem.save_current_level():
+        raise RuntimeError(f"could not save {PERF_MAP_PATH}")
+    log(f"saved {PERF_MAP_PATH} (stage + PerfTestDirector)")
 
 
 main()
