@@ -5,8 +5,9 @@
 #include "AssetLicenseValidator.generated.h"
 
 /**
- * Fails meshes and textures under /Game/AttiresDesire/ whose license record (package metadata
- * AD.License.*) is missing or incomplete (FR-133, spec §10.4). Runs on save and in
+ * Fails meshes, textures and item definitions under /Game/AttiresDesire/ whose license record is
+ * missing or incomplete (FR-133, spec §10.4). Meshes and textures carry it as package metadata
+ * AD.License.*, items (UItemDefinition) in their License field. Runs on save and in
  * Scripts/validate.ps1.
  */
 UCLASS()
@@ -15,7 +16,7 @@ class UAssetLicenseValidator : public UEditorValidatorBase
 	GENERATED_BODY()
 
 public:
-	/** Reads the AD.License.* tags of Asset's package. */
+	/** Reads the license record of Asset: an item's License field, otherwise the AD.License.* tags of its package. */
 	static TMap<FString, FString> ReadRecord(const UObject* Asset);
 
 protected:

@@ -12,7 +12,7 @@ Run in the editor (Python console, MCP) or headless:
 Creates under /Game/AttiresDesire/Characters/Base/BodyA/:
     SK_BodyA, SK_BodyA_Skeleton, SK_BodyA_PhysicsAsset   (Interchange; Nanite off, no animations)
                                                            LOD0 + LOD1 (50 % triangles, morph targets kept; spec §7.3)
-    Materials/MI_BodyA_Skin|Underwear|Eyes                 placeholder colors until the toon materials (D16)
+    Materials/MI_BodyA_Skin|Underwear|Eyes                 instances of M_Placeholder (Scripts/Editor/placeholder_material.py), until the toon materials (D16)
     DT_BodySliders                                         weight / chest -> <id>_min / <id>_max morphs;
                                                            height -> bone scale of Root (head keeps its size, D31)
 License record (FR-133) as package metadata AD.License.* on SK_BodyA (checked by UAssetLicenseValidator).
@@ -20,8 +20,12 @@ License record (FR-133) as package metadata AD.License.* on SK_BodyA (checked by
 
 import json
 import os
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import placeholder_material  # noqa: E402  (sibling module: M_Placeholder with skeletal/morph usage flags)
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FBX = os.path.join(REPO, "ArtSource", "MakeHuman", "body_a", "SK_BodyA.fbx")
@@ -30,7 +34,6 @@ DEST = "/Game/AttiresDesire/Characters/Base/BodyA"
 MAT_DEST = DEST + "/Materials"
 MESH_PATH = DEST + "/SK_BodyA"
 SLIDERS_PATH = DEST + "/DT_BodySliders"
-PARENT_MATERIAL = "/Engine/BasicShapes/BasicShapeMaterial"
 
 # Slot name (from Blender) -> (material instance name, placeholder color).
 MATERIALS = {
@@ -120,24 +123,8 @@ def import_fbx():
 
 
 def ensure_material_instance(name, color):
-    path = f"{MAT_DEST}/{name}"
-    mi = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
-    if mi is None:
-        mi = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            name, MAT_DEST, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    # Only touch the instance when something differs, so re-runs don't rewrite unchanged assets.
-    parent = unreal.load_asset(PARENT_MATERIAL)
-    changed = False
-    if mi.get_editor_property("parent") != parent:
-        unreal.MaterialEditingLibrary.set_material_instance_parent(mi, parent)
-        changed = True
-    current = unreal.MaterialEditingLibrary.get_material_instance_vector_parameter_value(mi, "Color")
-    if not all(abs(getattr(current, c) - getattr(color, c)) < 1e-4 for c in ("r", "g", "b", "a")):
-        unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(mi, "Color", color)
-        changed = True
-    if changed:
-        save(mi)
-    return mi
+    # Parent M_Placeholder carries the usage flags Mutable-generated meshes need (skeletal mesh, morph targets).
+    return placeholder_material.ensure_instance(MAT_DEST, name, color)
 
 
 def assign_materials(body):

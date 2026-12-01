@@ -65,6 +65,40 @@ bool UBodyAssetLibrary::RegeneratePhysicsAsset(USkeletalMesh* Mesh)
 	return true;
 }
 
+bool UBodyAssetLibrary::AssignSkeleton(USkeletalMesh* Mesh, USkeleton* Skeleton)
+{
+	if (!Mesh || !Skeleton)
+	{
+		UE_LOG(LogADEditor, Error, TEXT("AssignSkeleton: no mesh or skeleton."));
+		return false;
+	}
+	const FReferenceSkeleton& MeshBones = Mesh->GetRefSkeleton();
+	const FReferenceSkeleton& SkeletonBones = Skeleton->GetReferenceSkeleton();
+	for (int32 Index = 0; Index < MeshBones.GetRawBoneNum(); ++Index)
+	{
+		const FName Bone = MeshBones.GetBoneName(Index);
+		const int32 SkeletonIndex = SkeletonBones.FindBoneIndex(Bone);
+		const int32 Parent = MeshBones.GetParentIndex(Index);
+		const FName MeshParent = Parent == INDEX_NONE ? NAME_None : MeshBones.GetBoneName(Parent);
+		const int32 SkeletonParent = SkeletonIndex == INDEX_NONE ? INDEX_NONE : SkeletonBones.GetParentIndex(SkeletonIndex);
+		const FName ExpectedParent = SkeletonParent == INDEX_NONE ? NAME_None : SkeletonBones.GetBoneName(SkeletonParent);
+		if (SkeletonIndex == INDEX_NONE || MeshParent != ExpectedParent)
+		{
+			UE_LOG(LogADEditor, Error, TEXT("AssignSkeleton: %s bone %s (parent %s) does not match %s."),
+				*Mesh->GetName(), *Bone.ToString(), *MeshParent.ToString(), *Skeleton->GetName());
+			return false;
+		}
+	}
+	if (Mesh->GetSkeleton() == Skeleton)
+	{
+		return true;
+	}
+	Mesh->Modify();
+	Mesh->SetSkeleton(Skeleton);
+	Mesh->MarkPackageDirty();
+	return true;
+}
+
 bool UBodyAssetLibrary::SyncSkeletonReferencePose(USkeletalMesh* Mesh)
 {
 	USkeleton* Skeleton = Mesh ? Mesh->GetSkeleton() : nullptr;

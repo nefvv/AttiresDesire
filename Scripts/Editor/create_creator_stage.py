@@ -7,7 +7,8 @@ Run in the editor (Python console, MCP) or headless:
     UnrealEditor-Cmd.exe AttiresDesire.uproject -run=pythonscript -script="Scripts/Editor/create_creator_stage.py"
 
 Contents: key (directional), fill (point) and rim (spot) light, a low sky light for ambient,
-ACreatorBackdrop, ACreatorCharacter with the base body SK_BodyA + DT_BodySliders, player start,
+ACreatorBackdrop, ACreatorCharacter with the base body SK_BodyA + DT_BodySliders and, if built,
+CO_Character + all item definitions (Scripts/Editor/build_character_object.py), player start,
 unbound post-process volume (manual exposure, subtle bloom), game mode override ACreatorGameMode.
 """
 
@@ -16,6 +17,8 @@ import unreal
 MAP_PATH = "/Game/AttiresDesire/Maps/L_CreatorStage"
 BODY_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA"
 SLIDERS_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/DT_BodySliders"
+CHARACTER_OBJECT_PATH = "/Game/AttiresDesire/Characters/Base/CO_Character"
+ITEMS_ROOT = "/Game/AttiresDesire/Items"
 STAGE_TAG = "ADStage"
 
 
@@ -131,6 +134,17 @@ def build_character(actor_subsystem):
     character.set_editor_property("body_sliders", sliders)
     mesh = character.get_editor_property("body")
     mesh.set_skeletal_mesh_asset(body)
+
+    # Items (M0, D17/D18): the Mutable object and the item list stand in for the item catalog (M1).
+    if unreal.EditorAssetLibrary.does_asset_exist(CHARACTER_OBJECT_PATH):
+        character.set_editor_property("character_object", unreal.load_asset(CHARACTER_OBJECT_PATH))
+        registry = unreal.AssetRegistryHelpers.get_asset_registry()
+        items = [d.get_asset() for d in registry.get_assets_by_path(ITEMS_ROOT, recursive=True)]
+        items = sorted((i for i in items if isinstance(i, unreal.ItemDefinition)), key=lambda i: str(i.get_editor_property("item_id")))
+        character.set_editor_property("items", items)
+        log(f"character items: {[str(i.get_editor_property('item_id')) for i in items]}")
+    else:
+        log("CO_Character not built yet: the character has no items")
 
 
 def main():
