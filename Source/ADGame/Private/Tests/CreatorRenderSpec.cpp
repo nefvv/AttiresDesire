@@ -118,10 +118,10 @@ void FCreatorRenderSpec::Setup()
 
 	// Key from front-right above, soft fill from the other side (like the stage, without the sky light).
 	ADirectionalLight* Key = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-40.f, -135.f, 0.f));
-	Key->GetComponent()->SetIntensity(4.f);
+	CastChecked<UDirectionalLightComponent>(Key->GetLightComponent())->SetIntensity(4.f);
 	ADirectionalLight* Fill = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator(-15.f, 120.f, 0.f));
-	Fill->GetComponent()->SetIntensity(2.5f);
-	Fill->GetComponent()->SetCastShadows(false);
+	CastChecked<UDirectionalLightComponent>(Fill->GetLightComponent())->SetIntensity(2.5f);
+	CastChecked<UDirectionalLightComponent>(Fill->GetLightComponent())->SetCastShadows(false);
 
 	Character = World->SpawnActor<ACreatorCharacter>(FVector::ZeroVector, FRotator::ZeroRotator);
 	Character->SetBody(Body, Sliders);
