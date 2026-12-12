@@ -214,9 +214,9 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
 - Until the base body exists, `ACreatorPlaceholderMannequin` (175 cm, engine basic shapes) is the subject.
 
 ### 5.2 Base body and body shape (FR-020, FR-021, FR-030)
-- **Base body** = MakeHuman base mesh exported from Blender with MPFB2, using MPFB2's game-engine rig [verify in M0: bone naming vs. UE retargeting], plus an **own anime head** joined at a neck seam (same skin material, matched normals at the seam).
+- **Base body** = MakeHuman base mesh exported from Blender with MPFB2, using MPFB2's game-engine rig [verify in M1: bone naming vs. UE retargeting, checked when the first idle animation (FR-007) is retargeted; not exercised in M0], plus an **own anime head** joined at a neck seam (same skin material, matched normals at the seam).
 - **Slider mapping**: each slider maps to one or more MakeHuman targets exported as shape keys → Unreal morph targets. Slider `v ∈ [0,1]` drives `<name>_min` with weight `max(0, 1 − 2v)` and `<name>_max` with `max(0, 2v − 1)`; 0.5 = neutral. The mapping table (`DT_BodySliders`) lives in a data table, not in code.
-  - MakeHuman's macro modifiers (weight, muscle, proportions) blend several targets non-linearly. Exporting each extreme as a delta from the neutral body and adding them linearly is an approximation; check combined extremes (e.g. max weight + max muscle) for artifacts [verify in M0].
+  - MakeHuman's macro modifiers (weight, muscle, proportions) blend several targets non-linearly. Exporting each extreme as a delta from the neutral body and adding them linearly is an approximation; check combined extremes (e.g. max weight + max muscle) for artifacts. M0 result: weight/chest/height combined extremes show no artifacts or clothing clipping (developer check with the dev panel, 2026-12-12). Recheck when the M1 sliders (muscle, proportions) are added [verify in M1].
 - **Default underwear** (FR-125) is part of the base body (texture or non-removable mesh section). Body-hiding regions never remove it.
 - **body_a as built in M0** (`Scripts/Blender/build_base_body.py` → `ArtSource/MakeHuman/body_a/`, imported by `Scripts/Editor/import_base_body.py`; D29, D30):
   - MPFB `create_human` with gender 0, age 0.5 (25 y), all other macros 0.5; MakeHuman's own head; eyeball helpers kept as an `Eyes` section; all other helper/joint geometry removed.
@@ -242,7 +242,7 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
 | Change | Action | Target latency |
 |---|---|---|
 | Color (skin, hair, iris, item region) | Set material parameter on the generated material instance | same frame |
-| Body / face slider | Set morph target weights directly while dragging; commit to Mutable (if needed) when released [verify in M0] | same frame while dragging, ≤ 150 ms on release |
+| Body / face slider | Set morph target weights directly while dragging; no Mutable commit on release, because items carry the slider morphs as real-time morph targets (D17). M0: 0.002 ms per slider change (p95, game thread), drag judged instant by the developer | same frame while dragging, ≤ 150 ms on release |
 | Make-up / face detail | Update decal layer parameters (mask texture, color, opacity) | ≤ 1 frame (parameters) / ≤ 100 ms (layer change) |
 | Item swap (loaded) | Change Mutable parameter → async rebuild | ≤ 250 ms (M0: avg 34 ms, p95 51 ms) |
 | Item swap (not loaded) | Async load (`FStreamableManager`) + rebuild, spinner on tile | ≤ 500 ms on SSD (M0: ≤ 46 ms) |
@@ -357,7 +357,7 @@ work (no GBuffer); `ad.Look` falls back to A / inverted hull with a warning and 
 
 ### 6.2 Scene setup
 - The creator stage is a small, controlled scene: key directional light, fill, rim, simple backdrop. **Lumen off** (not needed for toon lighting), **Nanite off for skeletal meshes**, anti-aliasing TSR (D16), subtle bloom, color grading LUT.
-- Shadows: Virtual Shadow Maps (UE5 default) vs. classic shadow maps. Classic maps are likely cheaper on minimum hardware and enough for one character [verify in M0].
+- Shadows: Virtual Shadow Maps (UE5 default) vs. classic shadow maps. Classic maps are likely cheaper on minimum hardware and enough for one character. Not compared in M0; decide with the M1 quality presets [verify in M1].
 - Background/lighting presets (FR-008) are data assets swapping lights + backdrop.
 
 ### 6.3 Quality presets (NFR-012)
@@ -862,7 +862,7 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | # | Date | Decision | Reason |
 |---|---|---|---|
 | D1 | 2026-11-25 | **Unreal Engine 5.8** desktop game instead of web/Three.js (supersedes web decision of 2026-11-24) | Visual quality, native performance, Mutable for character customization |
-| D2 | 2026-11-25 | Mutable for character assembly, with skeletal-merge fallback | Built for character creators [verify in M0] |
+| D2 | 2026-11-25 | Mutable for character assembly, with skeletal-merge fallback | Built for character creators. Confirmed in M0, see D18 |
 | D3 | 2026-11-24 | Store CharacterData JSON, never meshes | Tiny uploads, server-side validation, migrations |
 | D4 | 2026-11-24 | Supabase (EU) backend | Auth + Postgres + RLS + storage; GDPR-friendly region |
 | D5 | 2026-11-25 | CommonUI + UMG, C++ view models | Mouse/keyboard + gamepad; logic testable in C++ |
@@ -893,3 +893,4 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D30 | 2026-11-25 | M0 underwear is a placeholder mesh section of the body selected by script; replaced by a texture region with the toon materials | No CC0 underwear asset installed; FR-125 needs it from the start |
 | D31 | 2026-11-25 | Height slider = bone scale (Root ×s, head ×1/s) via `UBodyAnimInstance`, not morph targets; body exported in cm (bone scale 1); LOD1 50 % with remapped morphs below screen size 0.3 | Animation and skinned clothing follow bones, not morphs; MakeHuman keeps the head size when height changes; ×100 root scale breaks bone scaling and retargeting |
 | D32 | 2026-11-25 | `CO_Character`'s graph is **generated from the item definitions** in C++ (`UCharacterObjectBuilder`, ADEditor) instead of edited by hand | Reviewable, reproducible, data-driven (NFR-061). Mutable's node classes are private, so nodes are created through the public UEdGraph API and configured by property reflection; the builder fails naming the node class/property if a Mutable update renames one. No engine or plugin changes |
+| D33 | 2026-12-12 | **M0 go**: continue with M1 on the M0 stack (UE 5.8, MakeHuman body_a, Mutable D18, toon A + hull + TSR D16) | All M0 exit criteria met: 2.65 ms frame / 2.09 ms GPU at 1080p High on the RTX 5080 with §7.3 budgets met; slider drag instant (0.002 ms per change); no clothing clipping at combined slider extremes; the developer likes the look. Carried into M1: two-stage chest morph (§5.2), shadow method (§6.2), rig retargeting check (§5.2), LOD1 skin hiding, residual +0.47 MB per swap in perf.ps1 (stable, under the 64 MB limit) |
