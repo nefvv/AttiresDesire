@@ -160,7 +160,11 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 - All IDs exist in the item catalog of `catalogVersion` (or a newer one) and fit `base` and their slot. This includes eye/brow/mouth shapes, make-up styles, face details and poses: they are all catalog entries with their own slot (§5.4).
 - Colors `#RRGGBB` in **sRGB**; the assembler converts to linear before setting material parameters. Sliders and opacity `0 ≤ x ≤ 1`; `colors` length = item's color region count.
 - `fullBody` set ⇒ `top` and `bottom` are `null`. Accessories: max 1 per accessory slot (head, face, ears, neck, wrist, hand, waist, back), so at most 8. Face details: max 8.
-- Max serialized size 8 KB.
+- Max serialized size 8 KB, measured on the canonical form (condensed, fixed key order, slider keys sorted; `FCharacterDataJson::ToJsonString`). Raw input is capped at 32 KB before parsing so pretty-printed exports still load.
+- Formats (M1, `ADCore`; the same rules in `character.schema.json`): ids `^[a-z][a-z0-9_]{0,63}$`; slider names (body and face) `^[a-z][A-Za-z0-9]{0,31}$`, at most 32 each, missing sliders mean 0.5; `catalogVersion` `^[0-9A-Za-z._-]{1,32}$`; colors upper-case `#RRGGBB`; at most 8 colors per item; accessory ids and face detail ids are unique.
+- All top-level sections and all slot keys are required; empty slots and make-up layers are written as `null` (in C++ an empty `Id` / `Style`). Slider names are not hard-coded in C++ or the schema: they are validated against `DT_BodySliders` / face data later.
+- **Unknown fields are an error** at the current schema version (`additionalProperties: false`, error `unknown_field`). A newer version is detected by `schemaVersion` first (`unsupported_version`) and never parsed further.
+- Errors carry a stable code (`malformed_json`, `too_large`, `missing_field`, `unknown_field`, `wrong_type`, `out_of_range`, `invalid_format`, `too_many`, `duplicate`, `conflict`, `unsupported_version`, `no_migration`, `migration_failed`) and a JSON path; the edge function returns the same codes.
 
 ### 4.1a Loading data the client doesn't fully know
 - **Unknown item ID** (e.g. a gallery character made with a newer catalog): the slot's fallback item is used and the character still loads (NFR-031).
@@ -168,6 +172,8 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 
 ### 4.2 Versioning and migrations (NFR-030, NFR-031)
 - Migrations `vN → vN+1` in `ADCore/Private/Migrations/` (C++) and mirrored in the edge function (TS). Both are tested against the same fixtures in `Schema/fixtures/`.
+- Migrations are registered steps `FCharacterMigrations::AddStep(N, fn)` operating on the raw JSON (so old shapes need not fit the current struct); the framework bumps `schemaVersion` after each step and fails with `no_migration` on a gap. Schema version 1 is the first version, so there are no shipped steps yet; the chain is tested with test-only steps (`Schema/fixtures/migration/test-v0-*.json`).
+- Fixtures (`Schema/fixtures/`): `valid/*.json` must load; `invalid/<errorCode>--<reason>.json` must be rejected with that code; `migration/` holds old-version inputs and the expected current-version result. The C++ tests and (M2) the edge function tests use the same files.
 - Load = parse → migrate step by step → validate. The DB keeps the original JSON plus `schema_version`.
 - Retired items: the catalog keeps retired IDs with `replacedBy`; the assembler substitutes them silently.
 

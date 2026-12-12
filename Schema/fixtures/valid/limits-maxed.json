@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.01-1",
+  "base": "body_a",
+  "body": {
+    "slider0": 0.5,
+    "slider1": 0.5,
+    "slider2": 0.5,
+    "slider3": 0.5,
+    "slider4": 0.5,
+    "slider5": 0.5,
+    "slider6": 0.5,
+    "slider7": 0.5,
+    "slider8": 0.5,
+    "slider9": 0.5,
+    "slider10": 0.5,
+    "slider11": 0.5,
+    "slider12": 0.5,
+    "slider13": 0.5,
+    "slider14": 0.5,
+    "slider15": 0.5,
+    "slider16": 0.5,
+    "slider17": 0.5,
+    "slider18": 0.5,
+    "slider19": 0.5,
+    "slider20": 0.5,
+    "slider21": 0.5,
+    "slider22": 0.5,
+    "slider23": 0.5,
+    "slider24": 0.5,
+    "slider25": 0.5,
+    "slider26": 0.5,
+    "slider27": 0.5,
+    "slider28": 0.5,
+    "slider29": 0.5,
+    "slider30": 0.5,
+    "slider31": 0.5
+  },
+  "skin": {
+    "tone": "#F2C9A9"
+  },
+  "face": {
+    "eyes": {
+      "shape": "eyes_02",
+      "irisLeft": "#3A7BD5",
+      "irisRight": "#3A7BD5"
+    },
+    "brows": {
+      "style": "brows_01",
+      "color": "#3B2A20"
+    },
+    "mouth": {
+      "style": "mouth_01"
+    },
+    "sliders": {
+      "eyeSize": 0.5,
+      "eyeSpacing": 0.5,
+      "jaw": 0.5
+    },
+    "details": [
+      {
+        "id": "detail_0",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_1",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_2",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_3",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_4",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_5",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_6",
+        "opacity": 1.0
+      },
+      {
+        "id": "detail_7",
+        "opacity": 1.0
+      }
+    ]
+  },
+  "hair": {
+    "style": "hair_03",
+    "color": "#2B1B17",
+    "highlight": "#7A4A3A"
+  },
+  "outfit": {
+    "top": {
+      "id": "top_hoodie_01",
+      "colors": [
+        "#222222",
+        "#FFFFFF"
+      ]
+    },
+    "bottom": {
+      "id": "bottom_jeans_01",
+      "colors": [
+        "#2F4A6D"
+      ]
+    },
+    "fullBody": null,
+    "outerwear": null,
+    "legwear": null,
+    "shoes": {
+      "id": "shoes_sneaker_01",
+      "colors": [
+        "#FFFFFF",
+        "#D33F49"
+      ]
+    }
+  },
+  "accessories": [
+    {
+      "id": "acc_0",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_1",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_2",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_3",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_4",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_5",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_6",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    },
+    {
+      "id": "acc_7",
+      "colors": [
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000",
+        "#000000"
+      ]
+    }
+  ],
+  "makeup": {
+    "lipstick": {
+      "style": "lip_01",
+      "color": "#B0444F",
+      "opacity": 0.7
+    },
+    "blush": null,
+    "eyeshadow": {
+      "style": "shadow_02",
+      "color": "#7D5BA6",
+      "opacity": 0.5
+    },
+    "eyeliner": null
+  },
+  "pose": "idle_01"
+}
