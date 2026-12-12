@@ -8,6 +8,6 @@ public class ADCharacter : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "ADCore" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "CustomizableObject" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "CustomizableObject", "RenderCore" });
 	}
 }
