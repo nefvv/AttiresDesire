@@ -39,7 +39,7 @@ namespace CreatorDevPanel
 	/** Adds the panel to the game viewport (first CreatorCharacter in World). False if there is no viewport or character. */
 	ADGAME_API bool Show(UWorld* World);
 	ADGAME_API void Hide();
-	/** Console `ad.DevPanel` and F1. */
+	/** Console `ad.DevPanel` and F6. */
 	ADGAME_API void Toggle(UWorld* World);
 	ADGAME_API bool IsVisible();
 

@@ -15,7 +15,7 @@ struct FInputActionValue;
  *
  * Mouse: LMB/MMB drag orbit, RMB drag pan, wheel zoom.
  * Keyboard: A/D + W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets full/upper/face, F3 stats overlay,
- * F1 developer slider panel (non-Shipping). Mouse input over that panel (or while dragging one of its
+ * F6 developer slider panel (non-Shipping). Mouse input over that panel (or while dragging one of its
  * sliders) never moves the camera.
  * Gamepad: right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets.
  */

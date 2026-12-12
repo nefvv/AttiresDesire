@@ -130,7 +130,7 @@ namespace
 		TSharedRef<SVerticalBox> Content = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
 			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "Developer panel (not in Shipping)  F1 / ad.DevPanel"))
+				SNew(STextBlock).Text(LOCTEXT("Title", "Developer panel (not in Shipping)  F6 / ad.DevPanel"))
 			];
 
 		if (Character.IsValid())
@@ -211,7 +211,7 @@ namespace
 
 	FAutoConsoleCommandWithWorldAndArgs GDevPanelCommand(
 		TEXT("ad.DevPanel"),
-		TEXT("Developer slider panel on the creator stage (M0, not in Shipping): 'ad.DevPanel' toggles, 'ad.DevPanel 0|1' hides / shows. F1 also toggles."),
+		TEXT("Developer slider panel on the creator stage (M0, not in Shipping): 'ad.DevPanel' toggles, 'ad.DevPanel 0|1' hides / shows. F6 also toggles."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ToggleCommand));
 }
 

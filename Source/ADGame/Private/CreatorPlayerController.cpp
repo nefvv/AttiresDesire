@@ -105,7 +105,7 @@ void ACreatorPlayerController::BuildInputMappings()
 	MapKey(C, PresetFaceAction, EKeys::Gamepad_DPad_Up);
 
 	MapKey(C, ToggleStatsAction, EKeys::F3);
-	MapKey(C, ToggleDevPanelAction, EKeys::F1);
+	MapKey(C, ToggleDevPanelAction, EKeys::F6); // not F1: engine debug binding "viewmode wireframe" (BaseInput.ini)
 }
 
 void ACreatorPlayerController::SetupInputComponent()

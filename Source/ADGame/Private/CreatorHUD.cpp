@@ -85,7 +85,7 @@ void ACreatorHUD::BeginPlay()
 	LastSampleTime = FPlatformTime::Seconds();
 
 #if !UE_BUILD_SHIPPING
-	// Developer slider panel: shown by default on the stage (F1 / ad.DevPanel toggles). Not during the
+	// Developer slider panel: shown by default on the stage (F6 / ad.DevPanel toggles). Not during the
 	// scripted perf run, so its numbers stay comparable.
 	if (!FParse::Param(FCommandLine::Get(), TEXT("perftest")))
 	{
