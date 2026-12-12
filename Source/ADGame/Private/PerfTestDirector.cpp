@@ -15,6 +15,7 @@
 #include "HAL/MemoryBase.h"
 #include "HAL/PlatformMemory.h"
 #include "LatencyStats.h"
+#include "MemorySnapshot.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -45,21 +46,13 @@ struct FPerfRunState
 	bool bLookDone = false;
 	TArray<FString> LookLines;
 	double MemoryBeforeMB = 0, MemoryAfterMB = 0;
+	FMemorySnapshot SnapshotBefore, SnapshotAfter;
 };
 
 namespace
 {
-	/**
-	 * Process memory after a full GC and an allocator trim. Without the trim, memory the allocator
-	 * keeps after frees (FMallocUnused in LLM: Mutable's large temporary buffers, ~40 MB per swap)
-	 * looks like growth although no live allocation remains (M0 measurement, NFR-006).
-	 */
-	double UsedMB()
-	{
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-		GMalloc->Trim(true);
-		return FPlatformMemory::GetStats().UsedPhysical / (1024.0 * 1024.0);
-	}
+	/** Generated meshes/textures/morph targets/material instances allowed to remain after the swaps (NFR-006). */
+	constexpr int32 MaxObjectGrowth = 4;
 
 	void Exec(UWorld* World, const TCHAR* Command)
 	{
@@ -167,7 +160,8 @@ void APerfTestDirector::Step(TSharedRef<FPerfRunState> State)
 		Sample(State->Phases.Last());
 		if (State->Phases.Last().Frame.Num() >= BaselineFrames)
 		{
-			State->MemoryBeforeMB = UsedMB();
+			State->SnapshotBefore = FMemorySnapshot::Capture(true);
+			State->MemoryBeforeMB = State->SnapshotBefore.ProcessMB;
 			State->Phases.Add({ TEXT("item swaps") });
 			Character->RunItemBench(Swaps, [State](const FItemBenchResult& Result)
 			{
@@ -187,7 +181,8 @@ void APerfTestDirector::Step(TSharedRef<FPerfRunState> State)
 		}
 		break;
 	case 4:
-		State->MemoryAfterMB = UsedMB();
+		State->SnapshotAfter = FMemorySnapshot::Capture(true);
+		State->MemoryAfterMB = State->SnapshotAfter.ProcessMB;
 		State->Phases.Add({ TEXT("slider sweeps") });
 		State->SliderIndex = 0;
 		State->SweepFrame = 0;
@@ -295,6 +290,8 @@ void APerfTestDirector::Finish(TSharedRef<FPerfRunState> State)
 	Check(State->Swaps.Failures == 0, FString::Printf(TEXT("%d item swaps failed"), State->Swaps.Failures));
 	const double Growth = State->MemoryAfterMB - State->MemoryBeforeMB;
 	Check(Growth <= MaxMemoryGrowthMB, FString::Printf(TEXT("memory grew %.1f MB over %d swaps > %.0f MB"), Growth, Swaps, MaxMemoryGrowthMB));
+	const int32 ObjectGrowth = State->SnapshotAfter.MaxObjectGrowth(State->SnapshotBefore);
+	Check(ObjectGrowth <= MaxObjectGrowth, FString::Printf(TEXT("generated objects grew by %d over %d swaps > %d"), ObjectGrowth, Swaps, MaxObjectGrowth));
 
 	FVector2D ViewSize(0, 0);
 	if (GetWorld()->GetGameViewport())
@@ -319,6 +316,8 @@ void APerfTestDirector::Finish(TSharedRef<FPerfRunState> State)
 		Stats.Triangles, Stats.Sections, Stats.Bones, Stats.LODCount, Stats.TextureMemoryBytes / (1024.0 * 1024.0), Stats.MeshComponents));
 	Lines.Add(FString::Printf(TEXT("Item swaps (loaded): %s; failures %d. Memory after GC + allocator trim %.1f -> %.1f MB (%+.1f MB)."), *Swap.ToString(), State->Swaps.Failures,
 		State->MemoryBeforeMB, State->MemoryAfterMB, Growth));
+	Lines.Add(FString::Printf(TEXT("Memory per swap %+.2f MB (allocator %s). Objects before: %s; after: %s."), Growth / FMath::Max(1, Swaps), *State->SnapshotAfter.Allocator,
+		*State->SnapshotBefore.ToString(), *State->SnapshotAfter.ToString()));
 	Lines.Append(State->Swaps.Lines);
 	if (!State->LookLines.IsEmpty())
 	{

@@ -1,6 +1,8 @@
 # Runs Unreal automation tests (AttiresDesire.*), then edge function and SQL/RLS tests.
 # Default pass is headless (-nullrhi) and excludes AttiresDesire.Render.*.
 # -Render additionally runs AttiresDesire.Render.* with a real RHI (needs a GPU).
+# The headless pass uses the shipped game's allocator (-binnedmalloc3) so the swap-leak test (NFR-006) can assert process memory;
+# the editor's default allocator (mimalloc) keeps freed Mutable memory (D18).
 # -Filter runs only the given test path(s) (e.g. AttiresDesire.Core.Smoke) in the headless pass.
 # This script does not compile: run build.ps1 first.
 param(
@@ -62,7 +64,7 @@ New-Item -ItemType Directory -Force $reportRoot | Out-Null
 $ok = $true
 
 $tests = if ($Filter) { $Filter } else { $headlessGroups -join '+' }
-if (-not (Invoke-UnrealTests 'Headless' $tests @('-nullrhi') $false)) { $ok = $false }
+if (-not (Invoke-UnrealTests 'Headless' $tests @('-nullrhi', '-binnedmalloc3') $false)) { $ok = $false }
 
 if ($Render) {
     if (-not (Invoke-UnrealTests 'Render' 'AttiresDesire.Render' @() $true)) { $ok = $false }

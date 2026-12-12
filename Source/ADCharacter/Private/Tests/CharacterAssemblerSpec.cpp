@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "ItemDefinition.h"
 #include "LatencyStats.h"
+#include "MemorySnapshot.h"
 #include "Materials/MaterialInstance.h"
 #include "Misc/AutomationTest.h"
 #include "MuCO/CustomizableObject.h"
@@ -86,6 +87,9 @@ BEGIN_DEFINE_SPEC(FCharacterAssemblerSpec, "AttiresDesire.Character.Assembler",
 	void WhenIdle(const FDoneDelegate& Done);
 	/** Swaps and records LastSwap, then calls Done. */
 	void Swap(EItemSlot Slot, FName ItemId, const FDoneDelegate& Done);
+	/** Runs Count more swaps (hair, top on, hair, top off, ...), stops at the first failed one, then calls Done. */
+	void SwapSeries(int32 Index, int32 Count, const FDoneDelegate& Done);
+	FMemorySnapshot MemoryBefore;
 END_DEFINE_SPEC(FCharacterAssemblerSpec)
 
 void FCharacterAssemblerSpec::Setup(ECharacterAssemblyBackend Backend)
@@ -162,6 +166,32 @@ void FCharacterAssemblerSpec::Swap(EItemSlot Slot, FName ItemId, const FDoneDele
 			Result.ItemId.IsNone() ? TEXT("none") : *Result.ItemId.ToString(), Result.LatencyMs, Result.Frames));
 		Done.Execute();
 	}));
+}
+
+void FCharacterAssemblerSpec::SwapSeries(int32 Index, int32 Count, const FDoneDelegate& Done)
+{
+	if (Index >= Count)
+	{
+		Done.Execute();
+		return;
+	}
+	const FDoneDelegate Next = FDoneDelegate::CreateLambda([this, Index, Count, Done]()
+	{
+		if (!LastSwap.bSuccess)
+		{
+			AddError(FString::Printf(TEXT("Swap %d failed (%s)"), Index, *LastSwap.Outcome));
+			Done.Execute();
+			return;
+		}
+		SwapSeries(Index + 1, Count, Done);
+	});
+	switch (Index % 4)
+	{
+	case 0: Swap(EItemSlot::Hair, AssemblerTest::Ponytail, Next); break;
+	case 1: Swap(EItemSlot::Top, AssemblerTest::Top, Next); break;
+	case 2: Swap(EItemSlot::Hair, AssemblerTest::ShortHair, Next); break;
+	default: Swap(EItemSlot::Top, NAME_None, Next); break;
+	}
 }
 
 void FCharacterAssemblerSpec::Define()
@@ -255,6 +285,39 @@ void FCharacterAssemblerSpec::Define()
 							LastSwap.bSuccess && LastSwap.LatencyMs <= AssemblerTest::LoadedSwapMs);
 						Done.Execute();
 					}));
+				}));
+			}));
+		});
+
+		// NFR-006 / D18: 100 swaps must not leak. Object counts catch leaked generated meshes, textures and
+		// morph targets everywhere; the process memory is only asserted with an allocator that gives freed
+		// memory back (the shipped game's Binned; test.ps1 starts the editor with -binnedmalloc3). The
+		// editor's default allocator, mimalloc, keeps ~40 MB per Mutable update (see FMemorySnapshot).
+		LatentIt("does not leak over 100 item swaps (NFR-006)", FTimespan::FromSeconds(180), [this](const FDoneDelegate& Done)
+		{
+			constexpr int32 Warmup = 8;
+			constexpr int32 Swaps = 100;
+			constexpr double MaxGrowthMB = 64.0; // same limit as perf.ps1 (spec §7.6)
+			SwapSeries(0, Warmup, FDoneDelegate::CreateLambda([this, Done]()
+			{
+				MemoryBefore = FMemorySnapshot::Capture(true);
+				SwapSeries(0, Swaps, FDoneDelegate::CreateLambda([this, Done]()
+				{
+					const FMemorySnapshot After = FMemorySnapshot::Capture(true);
+					AddInfo(FString::Printf(TEXT("before: %s"), *MemoryBefore.ToString()));
+					AddInfo(FString::Printf(TEXT("after %d swaps: %s"), Swaps, *After.ToString()));
+					TestTrue(FString::Printf(TEXT("Generated objects grew by %d over %d swaps (allowed 4)"), After.MaxObjectGrowth(MemoryBefore), Swaps),
+						After.MaxObjectGrowth(MemoryBefore) <= 4);
+					if (After.bAllocatorReturnsMemory)
+					{
+						TestTrue(FString::Printf(TEXT("Process memory grew %.1f MB over %d swaps (limit %.0f MB)"), After.ProcessMB - MemoryBefore.ProcessMB, Swaps, MaxGrowthMB),
+							After.ProcessMB - MemoryBefore.ProcessMB <= MaxGrowthMB);
+					}
+					else
+					{
+						AddInfo(FString::Printf(TEXT("Process memory not asserted: %s keeps freed memory (run with -binnedmalloc3)."), *After.Allocator));
+					}
+					Done.Execute();
 				}));
 			}));
 		});
