@@ -5,6 +5,7 @@
 #include "BodySliders.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CreatorCameraRig.h"
+#include "CreatorLookSubsystem.h"
 #include "CreatorShots.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -25,7 +26,7 @@ struct FItemBenchState
 	TMap<FString, TArray<double>> Samples;
 	TSet<FName> Seen;
 	int32 Failures = 0;
-	TFunction<void(const TArray<FString>&)> Done;
+	TFunction<void(const FItemBenchResult&)> Done;
 };
 
 ACreatorCharacter::ACreatorCharacter()
@@ -82,11 +83,35 @@ void ACreatorCharacter::BeginPlay()
 	if (GetWorld() && GetWorld()->IsGameWorld())
 	{
 		CreateAssembler({});
+		RefreshLook();
 	}
+}
+
+void ACreatorCharacter::RefreshLook()
+{
+	UCreatorLookSubsystem* Look = GetWorld() ? GetWorld()->GetSubsystem<UCreatorLookSubsystem>() : nullptr;
+	if (!Look)
+	{
+		return;
+	}
+	TArray<USkeletalMeshComponent*> Components;
+	if (Assembler)
+	{
+		Components = Assembler->GetMeshComponents();
+	}
+	else
+	{
+		Components.Add(Body);
+	}
+	Look->SetActorTargets(this, Components, LookSettings);
 }
 
 void ACreatorCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UCreatorLookSubsystem* Look = GetWorld() ? GetWorld()->GetSubsystem<UCreatorLookSubsystem>() : nullptr)
+	{
+		Look->RemoveActor(this);
+	}
 	if (Assembler)
 	{
 		Assembler->OnMeshChanged.RemoveAll(this);
@@ -205,6 +230,8 @@ void ACreatorCharacter::CreateAssembler(const TMap<EItemSlot, FName>& InitialIte
 	Assembler = NewObject<UCharacterAssembler>(this);
 	// A new mesh clears morph weights (and Mutable meshes carry the item morphs): re-apply the sliders.
 	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::ApplyBodySliders);
+	// New meshes come with new materials and components (leader pose): re-apply the look variant.
+	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::RefreshLook);
 	TArray<UItemDefinition*> ItemList;
 	for (const TObjectPtr<UItemDefinition>& Item : Items)
 	{
@@ -261,7 +288,7 @@ void ACreatorCharacter::SetAssemblyBackend(ECharacterAssemblyBackend NewBackend)
 	}
 }
 
-void ACreatorCharacter::RunItemBench(int32 Swaps, TFunction<void(const TArray<FString>&)> Done)
+void ACreatorCharacter::RunItemBench(int32 Swaps, TFunction<void(const FItemBenchResult&)> Done)
 {
 	TArray<FName> Hair;
 	TArray<FName> Tops;
@@ -277,7 +304,7 @@ void ACreatorCharacter::RunItemBench(int32 Swaps, TFunction<void(const TArray<FS
 	if (!Assembler || Hair.Num() < 2)
 	{
 		UE_LOG(LogADGame, Warning, TEXT("ad.ItemBench: needs play and at least 2 hair items."));
-		if (State->Done) { State->Done({}); }
+		if (State->Done) { State->Done(FItemBenchResult()); }
 		return;
 	}
 	Hair.Sort(FNameLexicalLess());
@@ -319,7 +346,14 @@ void ACreatorCharacter::RunBenchStep(TSharedRef<FItemBenchState> State)
 		{
 			UE_LOG(LogADGame, Display, TEXT("%s"), *Line);
 		}
-		if (State->Done) { State->Done(Lines); }
+		if (State->Done)
+		{
+			FItemBenchResult Result;
+			Result.Lines = Lines;
+			Result.Samples = State->Samples;
+			Result.Failures = State->Failures;
+			State->Done(Result);
+		}
 		return;
 	}
 	const TPair<EItemSlot, FName> Step = State->Steps[State->Index++];
@@ -468,7 +502,7 @@ namespace
 		ACreatorCharacter* Character = FindCharacter(World, TEXT("ad.Shot"));
 		if (!Character || Args.IsEmpty())
 		{
-			UE_LOG(LogADGame, Display, TEXT("Usage: ad.Shot <name> [yaw=0 focus=0.5 framed=1.1 elevation=0.05]"));
+			UE_LOG(LogADGame, Display, TEXT("Usage: ad.Shot <name> [yaw=0 focus=0.5 framed=1.1 elevation=0.05 [normal]]"));
 			return;
 		}
 		CreatorShots::FView View;
@@ -476,6 +510,7 @@ namespace
 		if (Args.Num() > 2) { View.FocusFraction = FCString::Atof(*Args[2]); }
 		if (Args.Num() > 3) { View.FramedFraction = FCString::Atof(*Args[3]); }
 		if (Args.Num() > 4) { View.ElevationFraction = FCString::Atof(*Args[4]); }
+		if (Args.Num() > 5) { View.bWorldNormal = Args[5].Equals(TEXT("normal"), ESearchCase::IgnoreCase); }
 		const FString File = CreatorShots::DefaultPath(Args[0]);
 		const bool bSaved = CreatorShots::Capture(World, Character->GetBodyBounds(), View, File);
 		UE_LOG(LogADGame, Display, TEXT("ad.Shot %s: %s"), bSaved ? TEXT("saved") : TEXT("FAILED"), *File);

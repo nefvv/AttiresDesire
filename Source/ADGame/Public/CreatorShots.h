@@ -22,6 +22,8 @@ namespace CreatorShots
 		float FramedFraction = 1.1f;
 		/** Camera height above the focus, as a fraction of the body height. */
 		float ElevationFraction = 0.05f;
+		/** Capture the world-normal buffer instead of the final image (shading diagnostics). */
+		bool bWorldNormal = false;
 	};
 
 	/**

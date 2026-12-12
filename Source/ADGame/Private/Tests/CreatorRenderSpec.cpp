@@ -287,16 +287,16 @@ void FCreatorRenderSpec::Define()
 		if (!Character) { Done.Execute(); return; }
 		WhenIdle(FDoneDelegate::CreateLambda([this, Done]()
 		{
-			Character->RunItemBench(40, [this, Done](const TArray<FString>& MutableLines)
+			Character->RunItemBench(40, [this, Done](const FItemBenchResult& MutableResult)
 			{
-				for (const FString& Line : MutableLines) { AddInfo(Line); }
-				TestTrue(TEXT("Mutable bench ran"), MutableLines.Num() > 1);
+				for (const FString& Line : MutableResult.Lines) { AddInfo(Line); }
+				TestTrue(TEXT("Mutable bench ran"), MutableResult.Lines.Num() > 1);
 				Character->SetAssemblyBackend(ECharacterAssemblyBackend::LeaderPose);
 				WhenIdle(FDoneDelegate::CreateLambda([this, Done]()
 				{
-					Character->RunItemBench(40, [this, Done](const TArray<FString>& FallbackLines)
+					Character->RunItemBench(40, [this, Done](const FItemBenchResult& FallbackResult)
 					{
-						for (const FString& Line : FallbackLines) { AddInfo(Line); }
+						for (const FString& Line : FallbackResult.Lines) { AddInfo(Line); }
 						const FCharacterStats Stats = FCharacterStats::FromActor(Character);
 						AddInfo(FString::Printf(TEXT("Leader pose with the same items: LOD0 %d triangles, %d sections, %d components"), Stats.Triangles, Stats.Sections, Stats.MeshComponents));
 						Done.Execute();

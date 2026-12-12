@@ -234,6 +234,7 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
   - M0 placeholders get their morphs automatically: an item is an offset shell of body faces, each shape key re-offset along that key's normals (`Scripts/Blender/build_placeholder_items.py`). Item edges seal against the body: the inner layer's boundary goes 0.3 cm into the skin and the rim is flat with sharp edges, so no one can look under a raised edge (M0 bug: underwear showing as dark strips at the armpits). Real items need the same transfer in Blender (e.g. Surface Deform / data transfer from each body key, fixed by hand); the item import pipeline gets this step in M1.
   - Not chosen: Mutable mesh reshape (approach 1). It needs a Mutable rebuild per slider change, so a slider drag can't be same-frame (§5.3), and the body morphs would have to become build-time Mutable morphs too.
 - **Body hiding (M0):** each body region is a mesh `BodyA/Regions/SK_BodyA_Hide_<region>` with the body's skin faces under the region at the body's exact vertex positions (Mutable's Remove Mesh matches vertices by position, tolerance 1e-5 x the region's size). Body sections in `HideableBodySlots` (skin) get the tag `AD_BodyHideable`; each item with `HidesBodyRegions` gets a Remove Mesh modifier per region on that tag. Underwear and eyes are separate sections and never hidden (FR-125). Regions keep a **3 cm margin** to the item's edge, measured in the basis and every shape key (at a raised edge, e.g. armholes in the concave armpit, a removed face shows as a hole at grazing angles). Region `torso` (454 skin faces) removes 736 of the body's 25,440 skin triangles under `top_tank_01`. Only LOD0 matches exactly (the reduced LOD1 has moved vertices, so fewer faces are removed there). The leader-pose fallback hides nothing.
+- **Morph normals (M0 check, test `AttiresDesire.Editor.MorphNormals`):** imported morph normals are recomputed from the shapes (Interchange default) and match the morphed surface at full weight (body ≤ 18°, top ≤ 62°). The GPU blends normals linearly, so where a morph rotates normals strongly the in-between normal is off: under the breast `chest_max` at weight 0.5 (slider 0.75) is up to 50° off on the body and 87° on the top. The very dark breast underside at chest 1 is not a normal error: the surface faces down and back, away from the key light (no GI). Open (proposal in the M0 report): an intermediate chest morph (two-stage slider) if the in-between shading shows in the toon look.
 - Slider ranges are limited to what all catalog items can follow. Clipping check (M0): the render test `AttiresDesire.Render.Creator` renders the outfit at every slider extreme and combination (10 poses x 4 views, both backends) into `Saved/Screenshots/ClippingCheck/` for review; a per-item `L_ClippingCheck` utility comes with the item pipeline (M1).
 
 ### 5.3 Change → action table (FR-003)
@@ -318,6 +319,42 @@ Common to both:
 - **Tinting**: textures are neutral/grayscale with RGB region masks; material parameters set the colors (one material per item, any color).
 - **Skin**: neutral base × skin tone parameter, warm shade color.
 
+**M0 comparison (D16 open; the developer chooses after looking).** All variants are switchable at runtime in play
+(`UCreatorLookSubsystem`, ADGame; assets from `Scripts/Editor/create_toon_materials.py` in `Materials/Toon/`, `DA_ToonLook`
+on the creator character):
+
+| Console | Variant | Implementation |
+|---|---|---|
+| `ad.Look.Shading lit` | reference | placeholder materials (`M_Placeholder`, default lit) |
+| `ad.Look.Shading a` | A | per-section dynamic instances of `M_ToonA` (unlit; `Color × BaseColorTexture`, N·L ramp from `MPC_Toon` LightDirection with ShadeThreshold / ShadeSoftness / ShadeTint, ambient, fresnel rim). The key light's direction and color are copied into `MPC_Toon` at play start (`ad.Look.Light`); unlit materials receive no shadows. Masked sources use `M_ToonA_Masked`. |
+| `ad.Look.Shading b` | B | original materials; the character renders custom depth with stencil 1 (`r.CustomDepth=3`); `PP_ToonCel` (before tonemapping) divides scene color by the diffuse color to get the lighting, quantizes it at CelThreshold into lit / shade (CelShadeLevel × ShadeTint). Deferred shading only (needs the GBuffer). |
+| `ad.Look.Outline hull` | inverted hull | `M_ToonOutline` as the mesh components' **overlay material**: two-sided, masked to back faces, pushed out along the vertex normal by `OutlineWidth` px at 1080p. One extra draw per section (+42 draw calls in the bench). |
+| `ad.Look.Outline post` | post-process | `PP_ToonOutline`: custom-depth jumps (silhouette, overlaps) plus world-normal creases between character pixels, width in px. Needs custom depth. |
+| `ad.Look.AA tsr\|taa\|fxaa\|none` | AA | `r.AntiAliasingMethod`. |
+| `ad.Look.AA msaa` | forward + MSAA | only if the renderer runs forward shading, which is read-only at runtime: `Scripts/play.ps1 -Forward` / `perf.ps1 -Forward` start with `r.ForwardShading=True`. B and the post outline's crease detection need deferred shading. |
+
+`ad.Look.OutlineWidth <px>` sets the width (default 1.5 px, × `ad.Look.OutlineScale` from the quality preset);
+`ad.Look.Bench` cycles the variants, measures and writes side-by-side sheets (front, side, face, look-test face) plus
+a table to `Saved/Look/`. `ad.LookTest on|off` spawns the anime-face look-test model (Seed-san, §13). Measured on the
+RTX 5080 dev machine, 1920×1080, scalability 3, deferred, body + short hair (`perf.ps1 -LookBench`, 2026-12-01; the GPU
+time includes the stage, ~2 ms in total, so differences are small on this machine):
+
+| Variant | GPU ms avg (p95) | Draw calls |
+|---|---|---|
+| lit, no outline, TSR | 2.03 (2.30) | 116 |
+| A, no outline, TSR | 2.00 (2.15) | 116 |
+| B, no outline, TSR | 2.04 (2.19) | 136 |
+| A + hull, TSR | 2.00 (2.15) | 158 |
+| A + post outline, TSR | 1.98 (2.01) | 130 |
+| A + hull, TAA | 1.04 (1.04) | 154 |
+| A + hull, FXAA | 1.02 (1.02) | 155 |
+| A + hull, forward + MSAA ×4 | 0.79 (0.93) | 143 |
+
+TSR costs ~1 ms of the ~2 ms at 1080p here; the shading and outline variants differ by < 0.1 ms. Target hardware (D25,
+M4) will show larger differences. Forward shading (`perf.ps1 -Forward -LookBench`) is cheaper on this stage overall:
+lit 0.80, A 0.76, A + hull with MSAA 0.79 / TSR 1.73 / TAA 0.74 / FXAA 0.69 ms. In forward, B and the post outline don't
+work (no GBuffer); `ad.Look` falls back to A / inverted hull with a warning and the bench skips them.
+
 ### 6.2 Scene setup
 - The creator stage is a small, controlled scene: key directional light, fill, rim, simple backdrop. **Lumen off** (not needed for toon lighting), **Nanite off for skeletal meshes**, anti-aliasing per D16, subtle bloom, color grading LUT.
 - Shadows: Virtual Shadow Maps (UE5 default) vs. classic shadow maps. Classic maps are likely cheaper on minimum hardware and enough for one character [verify in M0].
@@ -332,11 +369,16 @@ Mapped onto Unreal scalability groups (`Config/DefaultScalability.ini`) plus pro
 | Textures | 1K | 2K | 2K |
 | Shadows | 1 dynamic, low res | soft, medium | soft, high |
 | Outlines | thin | yes | yes |
+| Outline width (`ad.Look.OutlineScale`, Config/DefaultScalability.ini via `sg.PostProcessQuality`) | × 0.7 | × 0.85 | × 1.0 |
+| Toon shading (D16) | A / B: same on all presets (open) | | |
+| Anti-aliasing (D16) | TSR/TAA with upscaling, or FXAA | per D16 | per D16 |
+| Custom depth + stencil (B, post outline) | only if the chosen variant needs it | | |
 | Hair / cloth physics | off | on | on |
 | SDF face shadows | off | on | on |
 | Post-processing | minimal | bloom + LUT | bloom + LUT |
 
 Auto-detect on first start via `UGameUserSettings::RunHardwareBenchmark()`, then lowered if average fps < 50 for 10 s.
+Mapping of our presets onto engine scalability levels: Low = 0, Medium = 2, High = 3 (`perf.ps1` measures "High" at level 3).
 
 ### 6.4 Rendering rules
 - Frame rate cap configurable (60 / 120 / unlimited), menu screens capped at 60.
@@ -391,6 +433,8 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 - In-game stats overlay (`ACreatorHUD`; `-debugstats`, F3 or `ad.StatsOverlay 1`): fps, `stat unit` values (frame, game, draw, RHI, GPU ms, same smoothing as `stat unit`), resolution, quality level, and character stats (`FCharacterStats` in `ADCharacter`: LOD0 triangles, sections, bones, texture memory, the LOD currently rendered and its triangles) against the §7.3 budgets (`CharacterBudget` constants, shown red when exceeded). Draw calls are not counted by the overlay; sections approximate base-pass draws without outlines.
 - Item swap latency: `ad.ItemBench [swaps]` in play (min/avg/p95/max per slot, cold vs. loaded) and the render test `AttiresDesire.Render.Creator`.
 - `L_PerfTest` map + `Scripts/perf.ps1`: runs a scripted sequence (load, 100 swaps, slider sweeps), records with CSV profiler, fails if budgets are exceeded. Run before every milestone exit.
+  - **M0 implementation:** `L_PerfTest` = copy of the stage + `APerfTestDirector` (built by `create_creator_stage.py`), active only with `-perftest`. `perf.ps1` starts the uncooked game (`-game`, 1920×1080 windowed, vsync off, scalability 3); the director waits for the character and the shader compiler, then records with `csvprofile`: 600 baseline frames, 100 item swaps (memory after GC + allocator trim before/after), a 0→1→0 sweep of every body slider, optionally `ad.Look.Bench` (`-LookBench`, with the look-test model). Checks: §7.3 budgets (triangles, sections, bones, texture memory, LODs), average frame ≤ 16.7 ms per phase (D25 reference), loaded swap p95 ≤ 250 ms, no failed swaps, memory growth ≤ 64 MB over the swaps (NFR-006). Output: `Saved/Perf/perf_result.md` + `.json`, CSV in `Saved/Profiling/CSV/`; exit code 0 / 1. Options: `-Forward`, `-Llm` (LLM tags into a CSV), `-Backend LeaderPose`.
+  - **M0 result (2026-12-01, RTX 5080): FAIL on memory.** Frame 3.0 ms avg (GPU 2.0 ms, game 1.0 ms), swaps p95 48 ms, budgets met, but the process grows **~39 MB per Mutable swap** (+3.9 GB over 100), also after GC and `GMalloc->Trim`. LLM: all of it is `FMallocUnused` (freed memory the allocator keeps); live tagged memory, Mutable's included, stays flat, and no generated meshes stay alive. The leader-pose backend grows +12 MB over the same 100 swaps. Open point for D18 / NFR-006 (M1 exit): check in a cooked build, Mutable's memory settings, and whether the growth levels off.
 - Unreal Insights for deeper analysis.
 
 ---
@@ -750,7 +794,7 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 ### M0 — Tech spike (2–3 weeks) → go / no-go
 - UE 5.8 project, C++ modules skeleton, Git LFS, CLAUDE.md, Unreal MCP + Claude Code connected.
 - MakeHuman base body (MPFB2) with **MakeHuman's own head as placeholder** (no neck seam yet), 3 morph sliders (`weight`, `chest`, `height`).
-- Look test for the toon comparison: a VRoid Studio character exported as VRM, converted to FBX in Blender (VRM add-on, MIT), imported as a separate test mesh. It is not joined to the body and not part of the item pipeline. The real anime head (neck seam, §5.2) is built after M0.
+- Look test for the toon comparison: an anime-style VRM character converted to FBX in Blender (VRM add-on, MIT), imported as a separate test mesh. It is not joined to the body and not part of the item pipeline. The real anime head (neck seam, §5.2) is built after M0. **Used: Seed-san** (VirtualCast, Inc., VRM Public License 1.0, commercial use / modification / redistribution allowed, credit required; `ArtSource/licenses/vrm-seed-san.md`), in `/Game/AttiresDesire/LookTest/` which is never cooked. The VRoid sample AvatarSample_M was not used: its VRM license forbids modification and redistribution and is non-commercial.
 - Mutable `CO_Character` with 2 hairstyles and 1 top that follows the morphs; body hiding under the top.
 - Toon approach A vs. B, outline approach and anti-aliasing method compared on the same character.
 - Orbit camera + presets, stats overlay.

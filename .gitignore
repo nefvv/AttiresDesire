@@ -39,3 +39,6 @@ desktop.ini
 
 # Python bytecode (editor scripts import sibling modules)
 __pycache__/
+
+# VRoid AvatarSample_M: its license forbids modification/redistribution (ArtSource/licenses/vrm-seed-san.md); never commit it
+ArtSource/VRoid/
