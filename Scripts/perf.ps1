@@ -4,17 +4,22 @@
 #   -LookBench   also cycle the toon look variants (ad.Look.Bench, spec §6.1) and save screenshots
 #   -Forward     run with forward shading (needed for MSAA; first start compiles shaders for a while)
 #   -Backend LeaderPose   run the item swaps with the fallback backend instead of Mutable (D18 comparisons)
+#   -ExtraArgs   additional command line arguments for the game (experiments: -ansimalloc, -ExecCmds="mutable.EnableCaches 0", ...)
+#   -EditorAllocator   keep the editor binary's default allocator (mimalloc) instead of the shipped game's Binned3; the memory check then
+#                fails by design (mimalloc keeps ~40 MB per Mutable update, D18/NFR-006)
 #   -Llm         record Low Level Memory Tracker tags into the CSV (memory investigations, NFR-006)
 # Results: Saved/Perf/perf_result.md + .json, CSV in Saved/Profiling/CSV/, look sheets in Saved/Look/.
 # This script does not compile: run build.ps1 first. Close the editor: both would fight over the DDC.
 param(
     [switch]$LookBench,
     [switch]$Forward,
+    [switch]$EditorAllocator,
     [switch]$Llm,
     [ValidateSet('Mutable', 'LeaderPose')][string]$Backend = 'Mutable',
     [int]$ResX = 1920,
     [int]$ResY = 1080,
-    [int]$TimeoutMinutes = 30
+    [int]$TimeoutMinutes = 30,
+    [string[]]$ExtraArgs = @()
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -33,6 +38,8 @@ $gameArgs = @(
 if ($LookBench) { $gameArgs += '-lookbench' }
 if ($Forward) { $gameArgs += '-ini:Engine:[/Script/Engine.RendererSettings]:r.ForwardShading=True' }
 if ($Llm) { $gameArgs += @('-llm', '-llmcsv') }
+if (-not $EditorAllocator) { $gameArgs += '-binnedmalloc3' } # the cooked game's allocator (Win64 default); mimalloc (editor default) hoards memory
+if ($ExtraArgs) { $gameArgs += $ExtraArgs }
 if ($Backend -ne 'Mutable') { $gameArgs += "-perfbackend=$Backend" }
 
 Write-Host "== Perf run (L_PerfTest, ${ResX}x${ResY}$(if ($Forward) { ', forward shading' })$(if ($LookBench) { ', look bench' }))"
