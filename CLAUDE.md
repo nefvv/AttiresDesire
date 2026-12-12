@@ -187,6 +187,6 @@ Don't delete or weaken a failing test to make the suite pass. Fix the code, or e
 
 ## 14. Current milestone
 
-> **M0: Tech spike** (spec §13). Focus: UE 5.8 project with C++ modules and Git LFS; MakeHuman base body via MPFB2 with 3 morph sliders; Mutable `CO_Character` with 2 hairstyles and 1 top that follows the morphs and hides the body underneath; compare toon approaches A/B, outline options and anti-aliasing; orbit camera and stats overlay; first `Docs/art-style-guide.md`; 60 fps at 1080p High on the RTX 5080 dev machine, with §7.3 budgets reported (D25). The M0 head is MakeHuman's own head as a placeholder; a VRoid model is used only as a separate look test for the toon comparison (spec §13). Record decisions D16–D18. No backend, no accounts yet.
+> **M1: Creator prototype, offline** (spec §13). M0 is complete (go decision D33; D16–D18 recorded). Focus: `FCharacterData` + JSON + schema fixtures + migration framework; `UItemDefinition`, Asset Manager, catalog export, validators, import script; categories body (5 sliders), skin, eyes, hair (≥ 5), top/bottom/shoes (≥ 4 each), color regions; click-to-edit body regions with camera focus (FR-010, FR-011, D28); undo/redo, randomize, reset, local drafts, JSON export/import; manual quality presets. Exit criteria: spec §13 M1. Items are still placeholders (§11). Open decisions to bring to the developer when reached: D21 (UI binding, MVVM plugin vs. delegates) and the [verify in M1] items in the spec. No backend, no accounts yet (M2).
 
 Update this section when a milestone is completed.
