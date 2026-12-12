@@ -23,7 +23,7 @@ enum class ELookAntiAliasing : uint8
 	TSR = 4
 };
 
-/** A look variant: shading + outline + anti-aliasing (spec §6.1, D16 candidates). */
+/** A look variant: shading + outline + anti-aliasing (spec §6.1). Struct defaults are the neutral reference (lit, no outline); Default() is the shipped look. */
 USTRUCT(BlueprintType)
 struct ADGAME_API FLookVariant
 {
@@ -45,6 +45,16 @@ struct ADGAME_API FLookVariant
 
 	/** e.g. "toonA_hull_tsr" */
 	FString ToString() const;
+
+	/** The shipped look (D16, spec §6.1): toon shading A + inverted-hull outline + TSR. */
+	static FLookVariant Default()
+	{
+		FLookVariant V;
+		V.Shading = ECharacterShading::ToonMaterial;
+		V.Outline = ECharacterOutline::InvertedHull;
+		V.AntiAliasing = ELookAntiAliasing::TSR;
+		return V;
+	}
 };
 
 /** Per mesh component state: its own materials (to restore "Lit") and the toon instances made for it. */
@@ -65,9 +75,10 @@ struct FLookTarget
 };
 
 /**
- * Switches the creator's look variants at runtime for the M0 comparison (spec §6.1, D16 open):
- * shading Lit / A (toon materials) / B (post-process cel shading), outlines none / inverted hull /
- * post-process, anti-aliasing TSR / TAA / FXAA / MSAA (MSAA only with forward shading).
+ * Applies the creator's look (D16: toon A + inverted hull + TSR, FLookVariant::Default(), spec §6.1) and
+ * switches variants at runtime. The other variants (lit, B post-process cel shading, post-process outline,
+ * TAA / FXAA / MSAA) are DEVELOPMENT tools behind the `ad.Look.*` console commands for comparisons and
+ * regression checks. They are not player options and there is no UI for them.
  *
  * Characters register their mesh components per actor (again after every mesh change, since Mutable
  * swaps meshes and materials). The key light's direction and color are copied into MPC_Toon when
@@ -120,7 +131,7 @@ private:
 	void BenchStep(TSharedRef<FLookBenchState> State);
 	void FinishBench(TSharedRef<FLookBenchState> State);
 
-	FLookVariant Variant;
+	FLookVariant Variant = FLookVariant::Default();
 
 	UPROPERTY()
 	TObjectPtr<UToonLookSettings> Settings;

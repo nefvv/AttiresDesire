@@ -105,6 +105,7 @@ void UCreatorLookSubsystem::SetActorTargets(AActor* Owner, const TArray<USkeleta
 	{
 		Settings = InSettings;
 		SyncLight();
+		ApplyAntiAliasing(); // the default look's AA (D16) is set once settings arrive
 	}
 	RemoveActor(Owner);
 	for (USkeletalMeshComponent* Component : Components)
