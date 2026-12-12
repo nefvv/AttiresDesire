@@ -300,25 +300,34 @@ void FCharacterAssemblerSpec::Define()
 			constexpr double MaxGrowthMB = 64.0; // same limit as perf.ps1 (spec §7.6)
 			SwapSeries(0, Warmup, FDoneDelegate::CreateLambda([this, Done]()
 			{
-				MemoryBefore = FMemorySnapshot::Capture(true);
-				SwapSeries(0, Swaps, FDoneDelegate::CreateLambda([this, Done]()
+				FMemorySnapshot::CaptureSettled([this, Done](const FMemorySnapshot& Before)
 				{
-					const FMemorySnapshot After = FMemorySnapshot::Capture(true);
-					AddInfo(FString::Printf(TEXT("before: %s"), *MemoryBefore.ToString()));
-					AddInfo(FString::Printf(TEXT("after %d swaps: %s"), Swaps, *After.ToString()));
-					TestTrue(FString::Printf(TEXT("Generated objects grew by %d over %d swaps (allowed 4)"), After.MaxObjectGrowth(MemoryBefore), Swaps),
-						After.MaxObjectGrowth(MemoryBefore) <= 4);
-					if (After.bAllocatorReturnsMemory)
+					MemoryBefore = Before;
+					SwapSeries(0, Swaps, FDoneDelegate::CreateLambda([this, Done]()
 					{
-						TestTrue(FString::Printf(TEXT("Process memory grew %.1f MB over %d swaps (limit %.0f MB)"), After.ProcessMB - MemoryBefore.ProcessMB, Swaps, MaxGrowthMB),
-							After.ProcessMB - MemoryBefore.ProcessMB <= MaxGrowthMB);
-					}
-					else
-					{
-						AddInfo(FString::Printf(TEXT("Process memory not asserted: %s keeps freed memory (run with -binnedmalloc3)."), *After.Allocator));
-					}
-					Done.Execute();
-				}));
+						FMemorySnapshot::CaptureSettled([this, Done](const FMemorySnapshot& After)
+						{
+							AddInfo(FString::Printf(TEXT("before: %s"), *MemoryBefore.ToString()));
+							AddInfo(FString::Printf(TEXT("after %d swaps: %s"), Swaps, *After.ToString()));
+							TestTrue(FString::Printf(TEXT("Generated objects grew by %d over %d swaps (allowed 4)"), After.MaxObjectGrowth(MemoryBefore), Swaps),
+								After.MaxObjectGrowth(MemoryBefore) <= 4);
+							if (After.MaxObjectGrowth(MemoryBefore) > 4)
+							{
+								AddError(After.DescribeGrowth(MemoryBefore));
+							}
+							if (After.bAllocatorReturnsMemory)
+							{
+								TestTrue(FString::Printf(TEXT("Process memory grew %.1f MB over %d swaps (limit %.0f MB)"), After.ProcessMB - MemoryBefore.ProcessMB, Swaps, MaxGrowthMB),
+									After.ProcessMB - MemoryBefore.ProcessMB <= MaxGrowthMB);
+							}
+							else
+							{
+								AddInfo(FString::Printf(TEXT("Process memory not asserted: %s keeps freed memory (run with -binnedmalloc3)."), *After.Allocator));
+							}
+							Done.Execute();
+						});
+					}));
+				});
 			}));
 		});
 

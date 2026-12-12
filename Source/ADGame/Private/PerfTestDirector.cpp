@@ -47,6 +47,7 @@ struct FPerfRunState
 	TArray<FString> LookLines;
 	double MemoryBeforeMB = 0, MemoryAfterMB = 0;
 	FMemorySnapshot SnapshotBefore, SnapshotAfter;
+	bool bSettled = false; // set by FMemorySnapshot::CaptureSettled
 };
 
 namespace
@@ -160,8 +161,20 @@ void APerfTestDirector::Step(TSharedRef<FPerfRunState> State)
 		Sample(State->Phases.Last());
 		if (State->Phases.Last().Frame.Num() >= BaselineFrames)
 		{
-			State->SnapshotBefore = FMemorySnapshot::Capture(true);
-			State->MemoryBeforeMB = State->SnapshotBefore.ProcessMB;
+			// Measure from a settled state, not right after GC: deferred releases of generated meshes need ticks (NFR-006).
+			State->bSettled = false;
+			FMemorySnapshot::CaptureSettled([State](const FMemorySnapshot& Snapshot)
+			{
+				State->SnapshotBefore = Snapshot;
+				State->MemoryBeforeMB = Snapshot.ProcessMB;
+				State->bSettled = true;
+			});
+			State->Phase = 20;
+		}
+		break;
+	case 20: // waiting for the settled "before" snapshot
+		if (State->bSettled)
+		{
 			State->Phases.Add({ TEXT("item swaps") });
 			Character->RunItemBench(Swaps, [State](const FItemBenchResult& Result)
 			{
@@ -175,18 +188,24 @@ void APerfTestDirector::Step(TSharedRef<FPerfRunState> State)
 		Sample(State->Phases.Last());
 		if (State->bSwapsDone)
 		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
-			State->Wait = 30; // let deferred releases of the last meshes happen
+			State->bSettled = false;
+			FMemorySnapshot::CaptureSettled([State](const FMemorySnapshot& Snapshot)
+			{
+				State->SnapshotAfter = Snapshot;
+				State->MemoryAfterMB = Snapshot.ProcessMB;
+				State->bSettled = true;
+			});
 			State->Phase = 4;
 		}
 		break;
-	case 4:
-		State->SnapshotAfter = FMemorySnapshot::Capture(true);
-		State->MemoryAfterMB = State->SnapshotAfter.ProcessMB;
-		State->Phases.Add({ TEXT("slider sweeps") });
-		State->SliderIndex = 0;
-		State->SweepFrame = 0;
-		State->Phase = 5;
+	case 4: // waiting for the settled "after" snapshot
+		if (State->bSettled)
+		{
+			State->Phases.Add({ TEXT("slider sweeps") });
+			State->SliderIndex = 0;
+			State->SweepFrame = 0;
+			State->Phase = 5;
+		}
 		break;
 	case 5: // sweep each slider 0 -> 1 -> 0, one value per frame (same-frame slider path, spec §5.3)
 		if (State->SliderIndex < State->Sliders.Num())
