@@ -209,7 +209,7 @@ public:
 
 Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACreatorCameraRig`). Region focus (FR-010) reuses the same animated transition with a framing taken from `DT_BodyRegions` (§8.2a).
 - The rig is the possessed pawn of `ACreatorGameMode` and orbits the actor tagged `CreatorSubject`. Preset framing is stored as fractions of the subject's height (focus height, framed height, elevation), so it follows the height slider (call `RefreshSubjectFrame()` after body changes). Presets keep the current yaw and blend in 0.35 s (ease in/out, distance blended logarithmically); any user input cancels a blend. The camera math is a pure namespace (`CreatorOrbit`) with unit tests.
-- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay; gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds; the camera stays at least 15 cm above the floor (no view from below, also for content safety, FR-125).
+- Controls (`ACreatorPlayerController`, Enhanced Input built in C++): LMB/MMB drag orbit, RMB drag pan (1:1 with the cursor), wheel zoom; A/D/W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets, F3 stats overlay, F6 developer panel (§8.3a; not F1, which the engine binds to wireframe view in non-Shipping builds); gamepad right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets. Panning is clamped to the subject's bounds; the camera stays at least 15 cm above the floor (no view from below, also for content safety, FR-125).
 - The rig ticks only while a preset blend runs; everything else is event-driven.
 - Until the base body exists, `ACreatorPlaceholderMannequin` (175 cm, engine basic shapes) is the subject.
 
@@ -472,6 +472,13 @@ The editor validator (§10.4) rejects items over budget. The per-item budgets ca
 ### 8.3 State
 - `UCreatorViewModel` (C++, `UObject`) owns the current `FCharacterData`, undo/redo history (slider drags coalesced into one step) and dirty flag, and calls `UCharacterAssembler::Apply()`.
 - Widgets bind to the view model (UMG ViewModel plugin / MVVM, or plain delegates). Decided at the start of M1 (D21); M0 has no real UI.
+
+### 8.3a Developer slider panel (M0, dev-only)
+- Not the creator UI. A minimal C++ Slate panel (`ADGame/CreatorDevPanel.*`, no Blueprint/UMG assets) so the M0 exit criteria "slider drag feels instant" and "clothing follows sliders without clipping" can be judged by hand: one 0..1 slider per row of `DT_BodySliders` (with its value), a button per non-retired item of the character's item list per slot plus `none` (worn one marked `>`), and a reset button. It goes away when the M1 creator UI (CommonUI + view models, D21) exists.
+- It calls the same functions as the console commands (`ACreatorCharacter::SetBodySlider` / `ResetBodySliders` / `SetItem`): sliders apply on every value change while dragging (morph weights / bone scale only, no Mutable rebuild, §5.3), items swap through the assembler.
+- **Dev-only, not in Shipping:** the code is inside `#if !UE_BUILD_SHIPPING` and `ADGame.Build.cs` links Slate only when `Target.Configuration != Shipping`. Shown by default on the stage (created by `ACreatorHUD`, skipped with `-perftest` so perf numbers stay comparable); `F6` or the console command `ad.DevPanel [0|1]` toggles it.
+- Mouse input over the panel (or while dragging one of its sliders) is swallowed by the panel and ignored by `ACreatorPlayerController`; orbit / pan / zoom work everywhere else unchanged.
+- Tests `AttiresDesire.Game.DevPanel`: the panel path gives the same body state as `ad.Body` (values, morph weights, bone scales), the item buttons come from the item list, and the cost of a slider change is measured (200 changes with the top on, game thread; no rebuild asserted, p95 < 1 ms asserted). Measured on the dev machine (headless, game thread): the call p95 0.002 ms; call + world tick p95 0.043 ms (a tick without a change p95 0.035 ms). Render-thread / GPU cost is not part of it: see the `slider sweeps` phase of `perf.ps1`.
 
 ### 8.4 User text (NFR-041)
 All user-generated text is shown in plain `UTextBlock`/`URichTextBlock` **without rich-text decorators** for user content; no markup is parsed from user strings.
@@ -799,6 +806,7 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 - Toon approach A vs. B, outline approach and anti-aliasing method compared on the same character.
 - Orbit camera + presets, stats overlay.
 - First version of `Docs/art-style-guide.md` (§10.5).
+- Developer slider panel (§8.3a, dev-only, not in Shipping) to judge the two slider exit criteria by hand.
 - **Exit criteria**: 60 fps at 1080p High on the dev machine (RTX 5080) with §7.3 budgets reported (D25); slider drag feels instant; clothing follows sliders without clipping; you like the look. Decisions D16–D18 (§15) recorded.
 
 ### M1 — Creator prototype, offline (4–6 weeks)

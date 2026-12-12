@@ -2,6 +2,7 @@
 
 #include "ADGameLog.h"
 #include "CreatorCameraRig.h"
+#include "CreatorDevPanel.h"
 #include "CreatorHUD.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -70,6 +71,7 @@ void ACreatorPlayerController::BuildInputMappings()
 	PresetUpperAction = MakeAction(this, TEXT("IA_CreatorPresetUpper"), EInputActionValueType::Boolean);
 	PresetFaceAction = MakeAction(this, TEXT("IA_CreatorPresetFace"), EInputActionValueType::Boolean);
 	ToggleStatsAction = MakeAction(this, TEXT("IA_CreatorToggleStats"), EInputActionValueType::Boolean);
+	ToggleDevPanelAction = MakeAction(this, TEXT("IA_CreatorToggleDevPanel"), EInputActionValueType::Boolean);
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_CreatorStage"));
 	UInputMappingContext* C = MappingContext;
@@ -103,6 +105,7 @@ void ACreatorPlayerController::BuildInputMappings()
 	MapKey(C, PresetFaceAction, EKeys::Gamepad_DPad_Up);
 
 	MapKey(C, ToggleStatsAction, EKeys::F3);
+	MapKey(C, ToggleDevPanelAction, EKeys::F6); // not F1: engine debug binding "viewmode wireframe" (BaseInput.ini)
 }
 
 void ACreatorPlayerController::SetupInputComponent()
@@ -126,6 +129,7 @@ void ACreatorPlayerController::SetupInputComponent()
 	Input->BindAction(PresetUpperAction, ETriggerEvent::Started, this, &ACreatorPlayerController::OnPresetUpper);
 	Input->BindAction(PresetFaceAction, ETriggerEvent::Started, this, &ACreatorPlayerController::OnPresetFace);
 	Input->BindAction(ToggleStatsAction, ETriggerEvent::Started, this, &ACreatorPlayerController::OnToggleStats);
+	Input->BindAction(ToggleDevPanelAction, ETriggerEvent::Started, this, &ACreatorPlayerController::OnToggleDevPanel);
 
 	if (ULocalPlayer* LP = GetLocalPlayer())
 	{
@@ -154,6 +158,14 @@ void ACreatorPlayerController::OnMouseLook(const FInputActionValue& Value)
 	{
 		return;
 	}
+#if !UE_BUILD_SHIPPING
+	if (CreatorDevPanel::BlocksCameraInput())
+	{
+		// Pointer over the developer panel or dragging its slider: no orbit/pan, and no jump afterwards.
+		bWasDragging = false;
+		return;
+	}
+#endif
 	// Mouse2D only signals that the mouse moved. Its raw delta is in device counts, not screen pixels,
 	// so the drag distance is measured from the cursor position instead (resolution-independent feel).
 	const bool bOrbitDrag = IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton);
@@ -213,6 +225,12 @@ void ACreatorPlayerController::OnPanRate(const FInputActionValue& Value)
 
 void ACreatorPlayerController::OnZoomSteps(const FInputActionValue& Value)
 {
+#if !UE_BUILD_SHIPPING
+	if (CreatorDevPanel::BlocksCameraInput())
+	{
+		return;
+	}
+#endif
 	if (ACreatorCameraRig* Rig = GetRig())
 	{
 		Rig->AddZoomSteps(Value.Get<float>());
@@ -245,4 +263,11 @@ void ACreatorPlayerController::OnPresetFace()
 void ACreatorPlayerController::OnToggleStats()
 {
 	ACreatorHUD::ToggleStatsOverlay();
+}
+
+void ACreatorPlayerController::OnToggleDevPanel()
+{
+#if !UE_BUILD_SHIPPING
+	CreatorDevPanel::Toggle(GetWorld());
+#endif
 }

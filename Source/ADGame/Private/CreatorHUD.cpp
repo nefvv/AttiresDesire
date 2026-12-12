@@ -2,6 +2,7 @@
 
 #include "CanvasItem.h"
 #include "CreatorCameraRig.h"
+#include "CreatorDevPanel.h"
 #include "DynamicRHI.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -82,6 +83,23 @@ void ACreatorHUD::BeginPlay()
 		SetStatsOverlayVisible(true);
 	}
 	LastSampleTime = FPlatformTime::Seconds();
+
+#if !UE_BUILD_SHIPPING
+	// Developer slider panel: shown by default on the stage (F6 / ad.DevPanel toggles). Not during the
+	// scripted perf run, so its numbers stay comparable.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("perftest")))
+	{
+		CreatorDevPanel::Show(GetWorld());
+	}
+#endif
+}
+
+void ACreatorHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+#if !UE_BUILD_SHIPPING
+	CreatorDevPanel::Hide();
+#endif
+	Super::EndPlay(EndPlayReason);
 }
 
 void ACreatorHUD::SampleTimings()
