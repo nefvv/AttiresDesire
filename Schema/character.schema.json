@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://attiresdesire.invalid/schema/character.schema.json",
+  "title": "CharacterData",
+  "description": "Attire's Desire character (spec §4). Schema version 1. Catalog-dependent rules (ids exist and fit their slot, colors length = item's color region count, max 1 accessory per accessory slot) are NOT expressible here and are checked against the item catalog. The canonical serialized form (condensed, keys in the order below, slider keys sorted) must be at most 8192 bytes (spec §4.1); the engine and the edge function enforce that.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "catalogVersion", "base", "body", "skin", "face", "hair", "outfit", "accessories", "makeup", "pose"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "catalogVersion": { "type": "string", "pattern": "^[0-9A-Za-z._-]{1,32}$" },
+    "base": { "$ref": "#/$defs/id" },
+    "body": { "$ref": "#/$defs/sliders" },
+    "skin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tone"],
+      "properties": { "tone": { "$ref": "#/$defs/color" } }
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eyes", "brows", "mouth", "sliders", "details"],
+      "properties": {
+        "eyes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shape", "irisLeft", "irisRight"],
+          "properties": {
+            "shape": { "$ref": "#/$defs/id" },
+            "irisLeft": { "$ref": "#/$defs/color" },
+            "irisRight": { "$ref": "#/$defs/color" }
+          }
+        },
+        "brows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "color"],
+          "properties": { "style": { "$ref": "#/$defs/id" }, "color": { "$ref": "#/$defs/color" } }
+        },
+        "mouth": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style"],
+          "properties": { "style": { "$ref": "#/$defs/id" } }
+        },
+        "sliders": { "$ref": "#/$defs/sliders" },
+        "details": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "opacity"],
+            "properties": { "id": { "$ref": "#/$defs/id" }, "opacity": { "$ref": "#/$defs/unit" } }
+          }
+        }
+      }
+    },
+    "hair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["style", "color", "highlight"],
+      "properties": {
+        "style": { "$ref": "#/$defs/id" },
+        "color": { "$ref": "#/$defs/color" },
+        "highlight": { "$ref": "#/$defs/color" }
+      }
+    },
+    "outfit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top", "bottom", "fullBody", "outerwear", "legwear", "shoes"],
+      "properties": {
+        "top": { "$ref": "#/$defs/optionalItem" },
+        "bottom": { "$ref": "#/$defs/optionalItem" },
+        "fullBody": { "$ref": "#/$defs/optionalItem" },
+        "outerwear": { "$ref": "#/$defs/optionalItem" },
+        "legwear": { "$ref": "#/$defs/optionalItem" },
+        "shoes": { "$ref": "#/$defs/optionalItem" }
+      },
+      "if": { "properties": { "fullBody": { "type": "object" } }, "required": ["fullBody"] },
+      "then": { "properties": { "top": { "type": "null" }, "bottom": { "type": "null" } } }
+    },
+    "accessories": {
+      "type": "array",
+      "description": "Accessory ids must be unique (uniqueItems only catches identical entries; the engine and the edge function also reject the same id with different colors).",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "makeup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lipstick", "blush", "eyeshadow", "eyeliner"],
+      "properties": {
+        "lipstick": { "$ref": "#/$defs/optionalLayer" },
+        "blush": { "$ref": "#/$defs/optionalLayer" },
+        "eyeshadow": { "$ref": "#/$defs/optionalLayer" },
+        "eyeliner": { "$ref": "#/$defs/optionalLayer" }
+      }
+    },
+    "pose": { "$ref": "#/$defs/id" }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+    "color": { "type": "string", "pattern": "^#[0-9A-F]{6}$", "description": "sRGB, upper case hex." },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "sliders": {
+      "type": "object",
+      "description": "Slider name -> 0..1, 0.5 = neutral. Missing sliders mean neutral. Names are validated against data, not here.",
+      "maxProperties": 32,
+      "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]{0,31}$" },
+      "additionalProperties": { "$ref": "#/$defs/unit" }
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "colors"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "colors": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/color" } }
+      }
+    },
+    "optionalItem": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/item" }] },
+    "optionalLayer": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["style", "color", "opacity"],
+          "properties": {
+            "style": { "$ref": "#/$defs/id" },
+            "color": { "$ref": "#/$defs/color" },
+            "opacity": { "$ref": "#/$defs/unit" }
+          }
+        }
+      ]
+    }
+  }
+}

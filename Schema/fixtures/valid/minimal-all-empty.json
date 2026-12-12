@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.01-1",
+  "base": "body_a",
+  "body": {},
+  "skin": {
+    "tone": "#F2C9A9"
+  },
+  "face": {
+    "eyes": {
+      "shape": "eyes_02",
+      "irisLeft": "#3A7BD5",
+      "irisRight": "#3A7BD5"
+    },
+    "brows": {
+      "style": "brows_01",
+      "color": "#3B2A20"
+    },
+    "mouth": {
+      "style": "mouth_01"
+    },
+    "sliders": {},
+    "details": []
+  },
+  "hair": {
+    "style": "hair_03",
+    "color": "#2B1B17",
+    "highlight": "#7A4A3A"
+  },
+  "outfit": {
+    "top": null,
+    "bottom": null,
+    "fullBody": null,
+    "outerwear": null,
+    "legwear": null,
+    "shoes": null
+  },
+  "accessories": [],
+  "makeup": {
+    "lipstick": null,
+    "blush": null,
+    "eyeshadow": null,
+    "eyeliner": null
+  },
+  "pose": "idle_01"
+}

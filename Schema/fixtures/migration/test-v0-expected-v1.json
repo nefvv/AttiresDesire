@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2026.12.01-1",
+  "base": "body_a",
+  "body": {
+    "height": 0.5,
+    "headSize": 0.5,
+    "shoulders": 0.5,
+    "chest": 0.5,
+    "waist": 0.5,
+    "hips": 0.5,
+    "armLength": 0.5,
+    "legLength": 0.5,
+    "weight": 0.5,
+    "muscle": 0.5
+  },
+  "skin": {
+    "tone": "#F2C9A9"
+  },
+  "face": {
+    "eyes": {
+      "shape": "eyes_02",
+      "irisLeft": "#3A7BD5",
+      "irisRight": "#3A7BD5"
+    },
+    "brows": {
+      "style": "brows_01",
+      "color": "#3B2A20"
+    },
+    "mouth": {
+      "style": "mouth_01"
+    },
+    "sliders": {
+      "eyeSize": 0.5,
+      "eyeSpacing": 0.5,
+      "jaw": 0.5
+    },
+    "details": [
+      {
+        "id": "freckles_01",
+        "opacity": 0.6
+      }
+    ]
+  },
+  "hair": {
+    "style": "hair_03",
+    "color": "#2B1B17",
+    "highlight": "#7A4A3A"
+  },
+  "outfit": {
+    "top": {
+      "id": "top_hoodie_01",
+      "colors": [
+        "#222222",
+        "#FFFFFF"
+      ]
+    },
+    "bottom": {
+      "id": "bottom_jeans_01",
+      "colors": [
+        "#2F4A6D"
+      ]
+    },
+    "fullBody": null,
+    "outerwear": null,
+    "legwear": null,
+    "shoes": {
+      "id": "shoes_sneaker_01",
+      "colors": [
+        "#FFFFFF",
+        "#D33F49"
+      ]
+    }
+  },
+  "accessories": [
+    {
+      "id": "glasses_round_01",
+      "colors": [
+        "#C9A227"
+      ]
+    }
+  ],
+  "makeup": {
+    "lipstick": {
+      "style": "lip_01",
+      "color": "#B0444F",
+      "opacity": 0.7
+    },
+    "blush": null,
+    "eyeshadow": {
+      "style": "shadow_02",
+      "color": "#7D5BA6",
+      "opacity": 0.5
+    },
+    "eyeliner": null
+  },
+  "pose": "idle_01"
+}
