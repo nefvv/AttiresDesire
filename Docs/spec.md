@@ -234,7 +234,7 @@ Camera presets (`full`, `upper`, `face`) and orbit/zoom live in `ADGame` (`ACrea
   - M0 placeholders get their morphs automatically: an item is an offset shell of body faces, each shape key re-offset along that key's normals (`Scripts/Blender/build_placeholder_items.py`). Item edges seal against the body: the inner layer's boundary goes 0.3 cm into the skin and the rim is flat with sharp edges, so no one can look under a raised edge (M0 bug: underwear showing as dark strips at the armpits). Real items need the same transfer in Blender (e.g. Surface Deform / data transfer from each body key, fixed by hand); the item import pipeline gets this step in M1.
   - Not chosen: Mutable mesh reshape (approach 1). It needs a Mutable rebuild per slider change, so a slider drag can't be same-frame (§5.3), and the body morphs would have to become build-time Mutable morphs too.
 - **Body hiding (M0):** each body region is a mesh `BodyA/Regions/SK_BodyA_Hide_<region>` with the body's skin faces under the region at the body's exact vertex positions (Mutable's Remove Mesh matches vertices by position, tolerance 1e-5 x the region's size). Body sections in `HideableBodySlots` (skin) get the tag `AD_BodyHideable`; each item with `HidesBodyRegions` gets a Remove Mesh modifier per region on that tag. Underwear and eyes are separate sections and never hidden (FR-125). Regions keep a **3 cm margin** to the item's edge, measured in the basis and every shape key (at a raised edge, e.g. armholes in the concave armpit, a removed face shows as a hole at grazing angles). Region `torso` (454 skin faces) removes 736 of the body's 25,440 skin triangles under `top_tank_01`. Only LOD0 matches exactly (the reduced LOD1 has moved vertices, so fewer faces are removed there). The leader-pose fallback hides nothing.
-- **Morph normals (M0 check, test `AttiresDesire.Editor.MorphNormals`):** imported morph normals are recomputed from the shapes (Interchange default) and match the morphed surface at full weight (body ≤ 18°, top ≤ 62°). The GPU blends normals linearly, so where a morph rotates normals strongly the in-between normal is off: under the breast `chest_max` at weight 0.5 (slider 0.75) is up to 50° off on the body and 87° on the top. The very dark breast underside at chest 1 is not a normal error: the surface faces down and back, away from the key light (no GI). Open (proposal in the M0 report): an intermediate chest morph (two-stage slider) if the in-between shading shows in the toon look.
+- **Morph normals (M0 check, test `AttiresDesire.Editor.MorphNormals`):** imported morph normals are recomputed from the shapes (Interchange default) and match the morphed surface at full weight (body ≤ 18°, top ≤ 62°). The GPU blends normals linearly, so where a morph rotates normals strongly the in-between normal is off: under the breast `chest_max` at weight 0.5 (slider 0.75) is up to 50° off on the body and 87° on the top. The very dark breast underside at chest 1 is not a normal error: the surface faces down and back, away from the key light (no GI). **Known issue until M1 (approved by the developer, 2026-12-12): in-between chest slider values show tilted normals under the breast.** The fix is a two-stage chest morph (an extra half-way morph so the blend never interpolates across a large rotation). It is not built in M0 because `body_a` is a placeholder. **Requirement for the M1 morph-transfer pipeline step: items must carry both stages** (the half-way and the full `chest_*` morph, with matching names) so they follow the body at every slider value.
 - Slider ranges are limited to what all catalog items can follow. Clipping check (M0): the render test `AttiresDesire.Render.Creator` renders the outfit at every slider extreme and combination (10 poses x 4 views, both backends) into `Saved/Screenshots/ClippingCheck/` for review; a per-item `L_ClippingCheck` utility comes with the item pipeline (M1).
 
 ### 5.3 Change → action table (FR-003)
@@ -301,25 +301,25 @@ public:
 
 ## 6. Rendering and the "realistic-anime" look (NFR-010)
 
-### 6.1 Approach (decided in M0)
-Two candidates are prototyped in M0 on the same character, then one is chosen:
+### 6.1 Approach (decided in M0: D16)
+**Chosen (D16, 2026-12-12): toon shading A (material functions, MPC light direction) + inverted-hull outline + TSR anti-aliasing.** This is the default of the creator stage and the game (`FLookVariant::Default()`). The comparison below documents how it was chosen; the other variants stay as development-only console commands (`ad.Look.*`), not player options. Two candidates were prototyped in M0 on the same character:
 
-| | A: Toon material functions (preferred start) | B: Post-process cel shading |
+| | A: Toon material functions (chosen) | B: Post-process cel shading |
 |---|---|---|
 | How | Character materials compute a toon ramp from light direction (Material Parameter Collection), plus rim light and highlights; scene lit simply | Default lit materials, a post-process material quantizes lighting on pixels marked via Custom Depth/Stencil |
 | Pros | Full control per material (skin, hair, eyes), stable look | Fewer custom materials |
 | Cons | Lighting must be fed via MPC; shadows need care | Less control, artifacts with complex lighting |
 
 Common to both:
-- **Outlines**: inverted-hull outline mesh/material for the character (width in screen space, thinner on Low), or post-process edge detection on Custom Depth. Decided in M0. Inverted hull roughly doubles the character's draw calls (§7.3).
-- **Anti-aliasing**: temporal AA (TSR/TAA) can smear or shimmer thin outlines and hard toon edges. Compare TSR, TAA and forward shading + MSAA in M0 together with the outline approach (D16).
+- **Outlines**: inverted-hull outline as overlay material of the character meshes (width in screen space, default 1.5 px at 1080p, thinner on Low); post-process edge detection on Custom Depth was the alternative (D16). Inverted hull roughly doubles the character's draw calls (§7.3).
+- **Anti-aliasing**: TSR (D16). TAA, FXAA and forward shading + MSAA were compared; temporal AA can smear or shimmer thin outlines and hard toon edges, so every new outline or ramp setting is checked with a slow orbit.
 - **Face shadows**: SDF face shadow texture (light direction → smooth anime face shadow), High preset.
 - **Hair**: anisotropic "angel ring" highlight + highlight color mask.
 - **Eyes**: layered (sclera, tinted iris, pupil, highlight that follows the camera slightly). Budget extra time; the eyes carry the anime look.
 - **Tinting**: textures are neutral/grayscale with RGB region masks; material parameters set the colors (one material per item, any color).
 - **Skin**: neutral base × skin tone parameter, warm shade color.
 
-**M0 comparison (D16 open; the developer chooses after looking).** All variants are switchable at runtime in play
+**M0 comparison (decided: D16).** All variants stay switchable at runtime in play, as development tools only (not player options; no UI)
 (`UCreatorLookSubsystem`, ADGame; assets from `Scripts/Editor/create_toon_materials.py` in `Materials/Toon/`, `DA_ToonLook`
 on the creator character):
 
@@ -350,13 +350,13 @@ time includes the stage, ~2 ms in total, so differences are small on this machin
 | A + hull, FXAA | 1.02 (1.02) | 155 |
 | A + hull, forward + MSAA ×4 | 0.79 (0.93) | 143 |
 
-TSR costs ~1 ms of the ~2 ms at 1080p here; the shading and outline variants differ by < 0.1 ms. Target hardware (D25,
+**D16 default = the "A + hull, TSR" row: 2.00 ms avg GPU, 158 draw calls.** With the look as the default, `perf.ps1` (2026-12-12, look variant `toonA_hull_tsr`) measures frame 2.65 ms avg (p95 3.30), GPU 2.09 ms (p95 2.32) at baseline; PASS. TSR costs ~1 ms of the ~2 ms at 1080p here; the shading and outline variants differ by < 0.1 ms. Target hardware (D25,
 M4) will show larger differences. Forward shading (`perf.ps1 -Forward -LookBench`) is cheaper on this stage overall:
 lit 0.80, A 0.76, A + hull with MSAA 0.79 / TSR 1.73 / TAA 0.74 / FXAA 0.69 ms. In forward, B and the post outline don't
 work (no GBuffer); `ad.Look` falls back to A / inverted hull with a warning and the bench skips them.
 
 ### 6.2 Scene setup
-- The creator stage is a small, controlled scene: key directional light, fill, rim, simple backdrop. **Lumen off** (not needed for toon lighting), **Nanite off for skeletal meshes**, anti-aliasing per D16, subtle bloom, color grading LUT.
+- The creator stage is a small, controlled scene: key directional light, fill, rim, simple backdrop. **Lumen off** (not needed for toon lighting), **Nanite off for skeletal meshes**, anti-aliasing TSR (D16), subtle bloom, color grading LUT.
 - Shadows: Virtual Shadow Maps (UE5 default) vs. classic shadow maps. Classic maps are likely cheaper on minimum hardware and enough for one character [verify in M0].
 - Background/lighting presets (FR-008) are data assets swapping lights + backdrop.
 
@@ -365,14 +365,14 @@ Mapped onto Unreal scalability groups (`Config/DefaultScalability.ini`) plus pro
 
 | | Low | Medium | High |
 |---|---|---|---|
-| Resolution scale | 75 % + TSR/TAA upscaling | 100 % | 100 % |
+| Resolution scale | 75 % + TSR upscaling | 100 % | 100 % |
 | Textures | 1K | 2K | 2K |
 | Shadows | 1 dynamic, low res | soft, medium | soft, high |
-| Outlines | thin | yes | yes |
+| Outlines (inverted hull, D16) | thin | yes | yes |
 | Outline width (`ad.Look.OutlineScale`, Config/DefaultScalability.ini via `sg.PostProcessQuality`) | × 0.7 | × 0.85 | × 1.0 |
-| Toon shading (D16) | A / B: same on all presets (open) | | |
-| Anti-aliasing (D16) | TSR/TAA with upscaling, or FXAA | per D16 | per D16 |
-| Custom depth + stencil (B, post outline) | only if the chosen variant needs it | | |
+| Toon shading (D16) | A, same on all presets | A | A |
+| Anti-aliasing (D16) | TSR with upscaling (75 % screen percentage) | TSR | TSR |
+| Custom depth + stencil (B, post outline) | off (the default look needs none; dev variants enable it on demand) | off | off |
 | Hair / cloth physics | off | on | on |
 | SDF face shadows | off | on | on |
 | Post-processing | minimal | bloom + LUT | bloom + LUT |
@@ -384,7 +384,7 @@ Mapping of our presets onto engine scalability levels: Low = 0, Medium = 2, High
 - Frame rate cap configurable (60 / 120 / unlimited), menu screens capped at 60.
 - No per-frame allocations or Blueprint Tick for character logic; character updates are event-driven.
 - Async loading for all item assets; no synchronous loads in gameplay code.
-- **Character materials need the usage flags `SkeletalMesh` and `MorphTargets` set in their base material asset.** The editor adds missing flags on the fly only for saved meshes; Mutable's generated (transient) meshes then render with the default material ("Material with missing usage flag was applied to skeletal mesh /Engine/Transient..."). Engine materials (e.g. `BasicShapeMaterial`) can't carry them, so placeholders are instances of `/Game/AttiresDesire/Materials/M_Placeholder` (`Scripts/Editor/placeholder_material.py`); the toon materials (D16) must set them too. Test: `AttiresDesire.Editor.CharacterMaterials` (body and item meshes) and the Mutable assembler test (generated mesh).
+- **Character materials need the usage flags `SkeletalMesh` and `MorphTargets` set in their base material asset.** The editor adds missing flags on the fly only for saved meshes; Mutable's generated (transient) meshes then render with the default material ("Material with missing usage flag was applied to skeletal mesh /Engine/Transient..."). Engine materials (e.g. `BasicShapeMaterial`) can't carry them, so placeholders are instances of `/Game/AttiresDesire/Materials/M_Placeholder` (`Scripts/Editor/placeholder_material.py`); the toon materials (D16) set them too. Test: `AttiresDesire.Editor.CharacterMaterials` (body and item meshes) and the Mutable assembler test (generated mesh).
 
 ---
 
@@ -868,7 +868,7 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D13 | open | Budget, logo, domain | Not defined (see `requirements.md` §10). Placeholders: text logo, config-driven URLs |
 | D14 | 2026-11-25 | **MakeHuman / MPFB2 as asset source (CC0), not as code base** | Saves the hardest asset work; GPL/AGPL code would force the game to be GPL |
 | D15 | 2026-11-25 | **Community features inside the game first**; web gallery in M5 | Product decision |
-| D16 | open (M0) | Toon approach A or B, outline approach, anti-aliasing method | Decide by prototype comparison |
+| D16 | 2026-12-12 | **Toon shading A** (material functions, light direction from `MPC_Toon`) **+ inverted-hull outline (1.5 px at 1080p) + TSR anti-aliasing**, the default of the creator stage and the game. Compared and rejected: B (post-process cel shading), post-process edge outline, TAA, FXAA, forward + MSAA. The other variants remain as development-only `ad.Look.*` console commands, not player options | Measured on the RTX 5080, 1080p, deferred (§6.1): A + hull + TSR 2.00 ms GPU avg (p95 2.15), 158 draw calls; lit 2.03, B 2.04, A + post outline 1.98: shading and outline variants differ by < 0.1 ms, so cost does not decide. TAA 1.04 / FXAA 1.02 / forward + MSAA 0.79 ms are ~1 ms cheaper, TSR's ~1 ms is acceptable here (target hardware: D25, M4; Low preset renders at 75 % with TSR upscaling). Look decides: A is the cleanest anime look on the look-test face; B put blotchy hard shadow shapes on the cheek. A + hull also works in forward shading if it is ever needed (B and the post outline need the GBuffer). Quality presets (§6.3) differ only in outline width (× 0.7 / 0.85 / 1.0) |
 | D17 | 2026-11-25 | **Clothing follows the body through per-item morph targets** (same names as the body slider morphs, merged by Mutable as real-time morph targets) plus the body skin weights for bone-scale sliders; not Mutable reshape | Slider drags stay same-frame morph weight changes without any Mutable rebuild (§5.3); reshape needs a rebuild per change (~35 ms, as measured for swaps) and build-time body morphs. The placeholders follow the weight/chest/height extremes without visible clipping (M0 clipping renders). Cost: each item needs the morph transfer in Blender (automated for the M0 placeholders; a pipeline step for real items in M1) |
 | D18 | 2026-11-25 | **Mutable** for character assembly; the leader-pose path stays as a debug/fallback backend | Swaps take 2-3 frames (avg 34 ms, p95 51 ms; target ≤ 250 ms), real-time morphs work, Remove Mesh hides 1,010 skin triangles under the top (fallback: none; per-region body sections would add sections), one merged component. Leader pose swaps faster (< 1 ms when loaded) but has no body hiding and a component per item; `FSkeletalMeshMerge` can't keep morphs. Risks: Mutable is Beta; the editor compiles the CO once per session (< 1 s); the graph builder relies on Mutable's private node classes (D32) |
 | D19 | 2026-11-25 | Email OTP login first, OAuth via loopback later, Steam login at Steam release | Works in a desktop game without browser redirects |

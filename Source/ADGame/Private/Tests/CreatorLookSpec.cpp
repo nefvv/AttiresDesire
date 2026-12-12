@@ -64,6 +64,18 @@ void FCreatorLookSpec::Define()
 			Look = nullptr;
 		});
 
+		It("starts with the D16 default look: toon A, inverted hull, TSR", [this]()
+		{
+			if (!Look) { return; }
+			TestTrue(TEXT("Default variant"), Look->GetVariant() == FLookVariant::Default());
+			TestEqual(TEXT("Name"), Look->GetVariant().ToString(), FString(TEXT("toonA_hull_tsr")));
+			for (int32 I = 0; I < Mesh->GetNumMaterials(); ++I)
+			{
+				TestNotNull(*FString::Printf(TEXT("Section %d is a toon instance"), I), Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(I)));
+			}
+			TestNotNull(TEXT("Hull overlay"), Mesh->GetOverlayMaterial());
+		});
+
 		It("switches shading A on and off, keeping each section's color", [this]()
 		{
 			if (!Look) { return; }
