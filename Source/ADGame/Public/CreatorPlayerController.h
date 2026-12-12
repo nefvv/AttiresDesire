@@ -14,7 +14,9 @@ struct FInputActionValue;
  * possessed ACreatorCameraRig. Bindings are built in code (M0 has no input assets yet).
  *
  * Mouse: LMB/MMB drag orbit, RMB drag pan, wheel zoom.
- * Keyboard: A/D + W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets full/upper/face, F3 stats overlay.
+ * Keyboard: A/D + W/S orbit, arrows pan, Q/E zoom, 1/2/3 presets full/upper/face, F3 stats overlay,
+ * F1 developer slider panel (non-Shipping). Mouse input over that panel (or while dragging one of its
+ * sliders) never moves the camera.
  * Gamepad: right stick orbit, left stick pan, triggers zoom, D-pad down/left/up presets.
  */
 UCLASS()
@@ -63,6 +65,7 @@ private:
 	void OnPresetUpper();
 	void OnPresetFace();
 	void OnToggleStats();
+	void OnToggleDevPanel();
 
 	/** Cursor position at the previous mouse event while dragging (screen pixels). */
 	FVector2D LastDragCursor = FVector2D::ZeroVector;
@@ -81,4 +84,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UInputAction> PresetUpperAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> PresetFaceAction;
 	UPROPERTY(Transient) TObjectPtr<UInputAction> ToggleStatsAction;
+	UPROPERTY(Transient) TObjectPtr<UInputAction> ToggleDevPanelAction;
 };
