@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1 (M0, 2026-12-01). Toon parameters marked **[D16]** are open until the toon approach is chosen. |
+| Status | Draft v0.2 (M0, 2026-12-12). Toon approach decided (D16): shading A + inverted hull + TSR. Final ramp values stay tunable. |
 | Implements | spec §6 (look), §7.4 (budgets), §10 (pipeline); NFR-010 |
 
 Rules for everyone who makes or imports character content (artists, agents, scripts). The validators
@@ -15,9 +15,9 @@ Rules for everyone who makes or imports character content (artists, agents, scri
 light, dark outlines; materials read as cloth / skin / hair, not as plastic. Lighting on the creator
 stage is a key light from front-right above, a cool fill, a rim light from behind (spec §6.2).
 
-### 1.1 Toon shading **[D16]**
+### 1.1 Toon shading (D16: variant A)
 
-Candidates compared in M0 (`ad.Look.Shading lit|a|b`, spec §6.1):
+The default look is variant A (toon material functions). The other variants (`ad.Look.Shading lit|b`) are development tools, spec §6.1:
 
 | Parameter (MPC_Toon) | Start value | Meaning |
 |---|---|---|
@@ -29,19 +29,19 @@ Candidates compared in M0 (`ad.Look.Shading lit|a|b`, spec §6.1):
 | RimStrength / RimPower | 0.25 / 4 | rim light (A) |
 | CelThreshold / CelShadeLevel | 0.35 / 0.55 | lighting luminance where shade starts, shade brightness (variant B) |
 
-Final ramp values, whether skin gets its own ramp, SDF face shadows and hair highlights: after D16.
+Start values above are kept for M0. Final ramp values, whether skin gets its own ramp, SDF face shadows and hair highlights are tuned in M1 with real items (variant A is fixed).
 
-### 1.2 Outlines **[D16]**
+### 1.2 Outlines (D16: inverted hull)
 
 - Width is given in **pixels at 1080p** (MPC_Toon `OutlineWidth`, start 1.5 px), scaled per quality
   preset (`ad.Look.OutlineScale`: Low 0.7, Medium 0.85, High 1.0; Config/DefaultScalability.ini).
-- Color: near-black, slightly warm (0.10, 0.07, 0.09); per-material tinting of outlines after D16.
-- Method (inverted hull vs. post-process edges): D16. With the inverted hull, meshes need smooth
+- Color: near-black, slightly warm (0.10, 0.07, 0.09); per-material outline tinting is tuned in M1.
+- Method: inverted hull (overlay material, D16). Meshes need smooth
   (averaged) normals at hard edges or the hull tears; keep it in mind when splitting normals.
 
-### 1.3 Anti-aliasing **[D16]**
+### 1.3 Anti-aliasing (D16: TSR)
 
-TSR / TAA / FXAA / forward + MSAA are compared (`ad.Look.AA`). Thin outlines must not shimmer while
+TSR is the default; TAA / FXAA / forward + MSAA were compared and stay available as development commands (`ad.Look.AA`). Thin outlines must not shimmer while
 the camera orbits; check every new outline or ramp setting with a slow orbit.
 
 ## 2. Colors and textures
@@ -54,7 +54,7 @@ the camera orbits; check every new outline or ramp setting with a slow orbit.
 - **Texel density:** 512 px per meter for clothing and body (2K for a full outfit item on High, 1K on
   Low, spec §6.3), 1024 px/m for the face, hair 512 px/m with strand detail in the mask.
 - Color space: base color / mask textures sRGB except masks (linear, no sRGB); normal maps are not used
-  for the toon look unless D16 asks for them.
+  for the toon look.
 - Texture budget: spec §7.3 (≤ 400 MB per character on High).
 
 ## 3. Meshes
