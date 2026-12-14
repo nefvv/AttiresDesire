@@ -111,6 +111,33 @@ struct ADCHARACTER_API FColorRegion
 };
 
 /**
+ * Measured size of an item's mesh (LOD0 unless noted), recorded by the import script and checked against
+ * the per-item budgets (spec §7.4, ItemBudgets) by the validators. Lets perf tooling and the catalog
+ * export know an item's cost without loading its mesh.
+ */
+USTRUCT(BlueprintType)
+struct ADCHARACTER_API FItemStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Budget")
+	int32 Triangles = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Budget")
+	int32 Sections = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Budget")
+	int32 Bones = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Budget")
+	int32 LodCount = 0;
+
+	/** Texture memory of the textures used by the mesh's materials, all mips, in KB (informational, not part of the stale check). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Budget")
+	int32 TextureKB = 0;
+};
+
+/**
  * One catalog item (spec §5.4, NFR-061): a new item is its assets plus one of these, no code change.
  * DA_<ItemId> under Content/AttiresDesire/Items/<Slot>/<ItemId>/.
  *
@@ -164,6 +191,18 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	FAssetLicense License;
 
+	/** Measured by the import script (UItemImportLibrary::RefreshStats); see FItemStats. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	FItemStats Stats;
+
+	/**
+	 * This item is the fallback of its slot (spec §4.1a, §5.4): used for unknown ids and retired items without
+	 * a replacement. At most one per slot; required slots (ItemSlots::RequiresItem) that have items need one.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	bool bSlotFallback = false;
+
+	/** Retired items stay in the catalog forever (NFR-031): characters that use them load with ReplacedBy. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	bool bRetired = false;
 
@@ -180,6 +219,18 @@ namespace ItemSlots
 
 	/** Inverse of ParameterName (case-insensitive). Returns false for unknown names. */
 	ADCHARACTER_API bool FromParameterName(const FString& Name, EItemSlot& OutSlot);
+
+	/** Lower camel case name of an accessory slot ("head", "wrist", ...). Empty for None. */
+	ADCHARACTER_API FString AccessorySlotName(EAccessorySlot Slot);
+
+	/** Folder / enum name of a slot, e.g. "FullBody": Content/AttiresDesire/Items/<SlotFolder>/<ItemId>/. */
+	ADCHARACTER_API FString FolderName(EItemSlot Slot);
+
+	/** True for slots CharacterData always fills (hair.style, face eyes/brows/mouth, pose): they need a fallback item (spec §4.1a). */
+	ADCHARACTER_API bool RequiresItem(EItemSlot Slot);
+
+	/** Required id prefix of a slot ("top_", "hair_", ...), empty when ids of the slot are named freely (eyes_02, lip_01, glasses_round_01). */
+	ADCHARACTER_API FString IdPrefix(EItemSlot Slot);
 
 	/** Mutable's option name of an empty "one or none" group. */
 	inline const TCHAR* EmptyOption = TEXT("None");
