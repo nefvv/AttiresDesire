@@ -431,7 +431,7 @@ Mapping of our presets onto engine scalability levels: Low = 0, Medium = 2, High
 | Legwear | ≤ 4 k |
 | Accessory | ≤ 4 k |
 
-Per item (M1 allotments of the §7.3 character budgets, `ItemBudgets` in ADCharacter): mesh sections ≤ 2 (legwear and accessories ≤ 1), bones ≤ 160 and all in the base skeleton, texture memory (all mips of the textures used by the item's materials) ≤ 32 MB (hair, top, outerwear, full body, bottom), 16 MB (shoes), 8 MB (legwear, accessories); LOD0 and LOD1 are required. Slots without meshes (eyes, brows, mouth, make-up, face details, poses) have no mesh budget: a mesh there is an error until the spec gives it one.
+Per item (M1 allotments of the §7.3 character budgets, `ItemBudgets` in ADCharacter; decided by Claude 2026-12-14, to be reviewed by the developer): mesh sections ≤ 2 (legwear and accessories ≤ 1), bones ≤ 160 and all in the base skeleton, texture memory (all mips of the textures used by the item's materials) ≤ 32 MB (hair, top, outerwear, full body, bottom), 16 MB (shoes), 8 MB (legwear, accessories); LOD0 and LOD1 are required. Slots without meshes (eyes, brows, mouth, make-up, face details, poses) have no mesh budget: a mesh there is an error until the spec gives it one.
 
 The editor validator (§10.4) rejects items over budget. The per-item budgets can add up to more than the 100 k character budget (e.g. full outfit + 8 accessories), because body hiding removes covered body triangles and few characters use every slot. `perf.ps1` therefore also loads a **worst-case character** (heaviest item per slot + max accessories); if it exceeds §7.3, the per-item budgets get lowered.
 
