@@ -6,10 +6,20 @@
     "body_a"
   ],
   "mesh": "SK_Hair_Short01.fbx",
+  "textures": [
+    {
+      "file": "T_Hair_Short01_M.png",
+      "use": "M"
+    }
+  ],
   "colorRegions": [
     {
-      "name": "main",
+      "name": "color",
       "color": "#3A261E"
+    },
+    {
+      "name": "highlight",
+      "color": "#7A4A3A"
     }
   ],
   "hidesBodyRegions": [],

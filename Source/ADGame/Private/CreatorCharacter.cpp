@@ -408,7 +408,7 @@ void ACreatorCharacter::ApplyCharacterData(const FCharacterData& Data, FOnCharac
 	State->Done = MoveTemp(Done);
 	FCharacterApplyResult& Result = State->Result;
 
-	// 1. Unknown / retired / misfit ids degrade to the replacement or the slot fallback (spec ง4.1a).
+	// 1. Unknown / retired / misfit ids degrade to the replacement or the slot fallback (spec ยง4.1a).
 	FCharacterData Next = Data;
 	GetCatalog().ApplyFallbacks(Next, &Result.FallbackNotes);
 	for (const FString& Note : Result.FallbackNotes)
@@ -416,7 +416,7 @@ void ACreatorCharacter::ApplyCharacterData(const FCharacterData& Data, FOnCharac
 		UE_LOG(LogADGame, Display, TEXT("ApplyCharacterData: catalog fallback %s"), *Note);
 	}
 
-	// 2. What differs from the live character decides what happens (spec ง5.3).
+	// 2. What differs from the live character decides what happens (spec ยง5.3).
 	Result.Diff = CharacterApply::Diff(ReadCharacterData(), Next);
 
 	// 3. Sliders: morph weights and bone scales, this frame.
@@ -480,7 +480,7 @@ void ACreatorCharacter::ApplyCharacterData(const FCharacterData& Data, FOnCharac
 
 namespace
 {
-	/** Relative paths are drafts under Saved/Characters (spec ง4.3); ".json" is added when the name has no extension. */
+	/** Relative paths are drafts under Saved/Characters (spec ยง4.3); ".json" is added when the name has no extension. */
 	FString ResolveCharacterPath(const FString& Path)
 	{
 		FString Full = Path;
@@ -508,7 +508,7 @@ bool ACreatorCharacter::LoadCharacterFile(const FString& Path, FString& OutError
 		OutError = Errors.IsEmpty() ? FString(TEXT("invalid character data")) : Errors[0].ToString();
 		return false;
 	}
-	// Catalog rules are not fatal when loading: unknown ids degrade to fallbacks in ApplyCharacterData (spec ง4.1a).
+	// Catalog rules are not fatal when loading: unknown ids degrade to fallbacks in ApplyCharacterData (spec ยง4.1a).
 	TArray<FCharacterDataError> CatalogErrors;
 	GetCatalog().Validate(Data, CatalogErrors);
 	for (const FCharacterDataError& Error : CatalogErrors)

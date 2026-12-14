@@ -1,5 +1,7 @@
 #include "ItemImportLibrary.h"
 
+#include "CharacterApply.h"
+
 #include "AssetLicenseRules.h"
 #include "Engine/SkeletalMesh.h"
 #include "ItemValidation.h"
@@ -44,4 +46,17 @@ TArray<FString> UItemImportLibrary::CheckItem(UItemDefinition* Item)
 bool UItemImportLibrary::AddToLedger(FName ItemId)
 {
 	return ItemRules::AddToLedger(ItemId);
+}
+
+int32 UItemImportLibrary::ColorGroupForItem(EItemSlot Slot, EAccessorySlot AccessorySlot)
+{
+	return CharacterColors::GroupForSlot(Slot, AccessorySlot);
+}
+
+int32 UItemImportLibrary::ColorGroupForBodyPart(const FString& Part)
+{
+	if (Part == TEXT("skin")) { return CharacterColors::Skin; }
+	if (Part == TEXT("eyes")) { return CharacterColors::Eyes; }
+	if (Part == TEXT("brows")) { return CharacterColors::Brows; }
+	return -1;
 }

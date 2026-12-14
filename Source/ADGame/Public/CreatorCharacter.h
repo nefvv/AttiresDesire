@@ -82,8 +82,8 @@ public:
 	FOnCreatorBodyChanged OnBodyChanged;
 
 	/**
-	 * Builds the character from Data (spec ง5.1, ง5.3): the catalog substitutes unknown / retired / misfit ids
-	 * (ง4.1a), the result is diffed against ReadCharacterData(), and only what changed is done: body sliders
+	 * Builds the character from Data (spec ยง5.1, ยง5.3): the catalog substitutes unknown / retired / misfit ids
+	 * (ยง4.1a), the result is diffed against ReadCharacterData(), and only what changed is done: body sliders
 	 * (morph weights / bone scales) and colors (material parameters) take effect in this call; item changes
 	 * go to the assembler (the only Mutable rebuilds). Done fires when all item swaps are visible (at once
 	 * without any). OnSwap, if bound, gets the result of the (last) requested swap.
@@ -93,7 +93,7 @@ public:
 	/** The current character as CharacterData: live sliders and worn items, the stored colors and everything the 3D view doesn't show yet. ApplyCharacterData(ReadCharacterData()) changes nothing. */
 	FCharacterData ReadCharacterData() const;
 
-	/** Loads / saves a CharacterData JSON file (dev tool, `ad.Char.Load` / `ad.Char.Save`; spec ง4.3 paths). Load applies; errors come back in OutError. */
+	/** Loads / saves a CharacterData JSON file (dev tool, `ad.Char.Load` / `ad.Char.Save`; spec ยง4.3 paths). Load applies; errors come back in OutError. */
 	bool LoadCharacterFile(const FString& Path, FString& OutError, FOnCharacterApplied Done = FOnCharacterApplied());
 	bool SaveCharacterFile(const FString& Path, FString& OutError) const;
 

@@ -30,8 +30,8 @@ namespace ToonMaterials
 			{
 				Instance->SetTextureParameterValue(TextureParameter, Texture);
 			}
-			// Color regions (spec ง5): group, mask and the region colors already set on the source.
-			for (const TCHAR* Name : { CharacterColors::GroupParameter, CharacterColors::HasMaskParameter })
+			// Color regions (spec ยง5): group, mask and the region colors already set on the source.
+			for (const TCHAR* Name : { CharacterColors::GroupParameter })
 			{
 				float Value;
 				if (Source->GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Value))

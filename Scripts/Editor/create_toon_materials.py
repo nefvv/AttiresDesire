@@ -8,7 +8,7 @@ Creates under /Game/AttiresDesire/Materials/Toon/:
     MPC_Toon            light direction / color (copied from the key light by UCreatorLookSubsystem),
                         ambient, ramp threshold / softness, rim, outline width (px at 1080p) and color
     M_ToonA             variant A: unlit toon ramp from the MPC light + rim light. Same parameters as
-                        M_Placeholder (Color x BaseColorTexture), so instances are made from any placeholder.
+                        M_Placeholder (Color x BaseColorTexture, color regions), so instances are made from any placeholder.
     M_ToonA_Masked      the same for masked sources (cut-out textures)
     M_ToonOutline       inverted hull: two-sided, back faces only, pushed out along the vertex normal by
                         OutlineWidth pixels; used as the mesh components' overlay material
@@ -167,7 +167,9 @@ def ensure_toon(name, masked, mpc):
     tex = node(mat, unreal.MaterialExpressionTextureSampleParameter2D, -1200, 0, parameter_name=placeholder_material.TEXTURE_PARAMETER,
                texture=unreal.load_asset(WHITE))
     albedo = node(mat, unreal.MaterialExpressionMultiply, -900, -100)
-    link(color, albedo, "A")
+    # Color regions (spec §5): the same tint as M_Placeholder (placeholder_material.add_region_tint), so the same material
+    # instance parameters (ColorGroup, RegionMask, Region0..2Color) work in the lit and the toon look.
+    link(placeholder_material.add_region_tint(mat, color, -2000, -200), albedo, "A")
     link(tex, albedo, "B", "RGB")
     toon = custom(mat, -400, 0, TOON_CODE, ["Albedo", "N", "V", "L", "LightColor", "Ambient", "ShadeTint", "Threshold", "Softness", "RimStrength", "RimPower"])
     link(albedo, toon, "Albedo")

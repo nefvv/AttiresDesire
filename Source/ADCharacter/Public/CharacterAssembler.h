@@ -112,7 +112,7 @@ public:
 	/** True if items of Slot can be put on: the item list has items for the slot (the Mutable CO is generated from the same definitions). */
 	bool SupportsSlot(EItemSlot Slot) const;
 
-	/** Number of mesh builds requested so far (Mutable updates, leader-pose component changes). Color and slider changes never raise it (spec ง5.3). */
+	/** Number of mesh builds requested so far (Mutable updates, leader-pose component changes). Color and slider changes never raise it (spec ยง5.3). */
 	int32 GetUpdateCount() const { return UpdateCount; }
 
 	/** After any new mesh was set on a component (re-apply morph weights here). */
