@@ -82,6 +82,10 @@ namespace ToonMaterials
 	inline const TCHAR* LightDirection = TEXT("LightDirection");
 	inline const TCHAR* LightColor = TEXT("LightColor");
 	inline const TCHAR* OutlineWidth = TEXT("OutlineWidth");
+	/** Region hover highlight (spec §8.2a): capsules HighlightA0..5 (xyz world position, w radius cm) to HighlightB0..5 (xyz); HighlightColor rgb + a = strength (0 = off); HighlightGroup = ColorGroup tinted (-1 = all). */
+	inline const TCHAR* HighlightColor = TEXT("HighlightColor");
+	inline const TCHAR* HighlightGroup = TEXT("HighlightGroup");
+	constexpr int32 HighlightSegments = 6;
 
 	/**
 	 * Toon (variant A) instance for Source: a dynamic instance of Settings' toon material (masked one for

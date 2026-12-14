@@ -21,6 +21,7 @@
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RHIStats.h"
@@ -265,6 +266,51 @@ void UCreatorLookSubsystem::SetVariant(const FLookVariant& NewVariant)
 	OnMaterialsChanged.Broadcast();
 	UE_LOG(LogADGame, Display, TEXT("ad.Look = %s (shading %s, outline %s, AA %s)"), *Variant.ToString(), *ShadingName(Variant.Shading),
 		*OutlineName(Variant.Outline), *AAName(Variant.AntiAliasing));
+}
+
+namespace
+{
+	/** Strength (alpha of HighlightColor) while a region is highlighted; the tint color is the MPC default. */
+	constexpr float HighlightStrength = 1.f;
+}
+
+void UCreatorLookSubsystem::SetHighlight(const FCreatorHighlight& Highlight)
+{
+	UWorld* World = GetWorld();
+	UMaterialParameterCollectionInstance* Params = (World && Settings && Settings->ToonParameters) ? World->GetParameterCollectionInstance(Settings->ToonParameters) : nullptr;
+	if (!Params || (bHighlightActive && Highlight == CurrentHighlight))
+	{
+		return; // same capsules (the character re-sends them every bone update)
+	}
+	CurrentHighlight = Highlight;
+	for (int32 I = 0; I < ToonMaterials::HighlightSegments; ++I)
+	{
+		const bool bUsed = I < Highlight.NumSegments;
+		const FVector4 A = bUsed ? Highlight.A[I] : FVector4(0, 0, 0, 0); // radius 0 = slot unused
+		const FVector4 B = bUsed ? Highlight.B[I] : FVector4(0, 0, 0, 0);
+		Params->SetVectorParameterValue(*FString::Printf(TEXT("HighlightA%d"), I), FLinearColor(A.X, A.Y, A.Z, A.W));
+		Params->SetVectorParameterValue(*FString::Printf(TEXT("HighlightB%d"), I), FLinearColor(B.X, B.Y, B.Z, 0.f));
+	}
+	Params->SetScalarParameterValue(ToonMaterials::HighlightGroup, static_cast<float>(Highlight.ColorGroup));
+	FLinearColor Color;
+	Params->GetVectorParameterValue(ToonMaterials::HighlightColor, Color);
+	Color.A = HighlightStrength;
+	Params->SetVectorParameterValue(ToonMaterials::HighlightColor, Color);
+	bHighlightActive = Highlight.NumSegments > 0;
+}
+
+void UCreatorLookSubsystem::ClearHighlight()
+{
+	UWorld* World = GetWorld();
+	UMaterialParameterCollectionInstance* Params = (World && Settings && Settings->ToonParameters) ? World->GetParameterCollectionInstance(Settings->ToonParameters) : nullptr;
+	if (Params && bHighlightActive)
+	{
+		FLinearColor Color;
+		Params->GetVectorParameterValue(ToonMaterials::HighlightColor, Color);
+		Color.A = 0.f;
+		Params->SetVectorParameterValue(ToonMaterials::HighlightColor, Color);
+	}
+	bHighlightActive = false;
 }
 
 void UCreatorLookSubsystem::SetOutlineWidth(float Pixels)
