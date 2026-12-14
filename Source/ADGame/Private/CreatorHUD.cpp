@@ -3,6 +3,7 @@
 #include "CanvasItem.h"
 #include "CreatorCameraRig.h"
 #include "CreatorDevPanel.h"
+#include "CreatorUiHooks.h"
 #include "DynamicRHI.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -84,18 +85,16 @@ void ACreatorHUD::BeginPlay()
 	}
 	LastSampleTime = FPlatformTime::Seconds();
 
-#if !UE_BUILD_SHIPPING
-	// Developer slider panel: shown by default on the stage (F6 / ad.DevPanel toggles). Not during the
-	// scripted perf run, so its numbers stay comparable.
-	if (!FParse::Param(FCommandLine::Get(), TEXT("perftest")))
+	// The creator screen (ADUI) shows itself on this event (spec §8.3). `-nocreatorui` skips it (perf comparisons without UI).
+	if (!FParse::Param(FCommandLine::Get(), TEXT("nocreatorui")))
 	{
-		CreatorDevPanel::Show(GetWorld());
+		CreatorUiHooks::OnHudBeginPlay().Broadcast(this);
 	}
-#endif
 }
 
 void ACreatorHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CreatorUiHooks::OnHudEndPlay().Broadcast(this);
 #if !UE_BUILD_SHIPPING
 	CreatorDevPanel::Hide();
 #endif

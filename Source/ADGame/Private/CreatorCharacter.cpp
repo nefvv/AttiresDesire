@@ -160,6 +160,11 @@ TArray<FName> ACreatorCharacter::GetBodySliderIds() const
 	return BodySliders ? BodySliders->GetRowNames() : TArray<FName>();
 }
 
+const FBodySliderRow* ACreatorCharacter::FindBodySliderRow(FName SliderId) const
+{
+	return BodySliders ? BodySliders->FindRow<FBodySliderRow>(SliderId, TEXT("FindBodySliderRow"), /*bWarnIfRowMissing*/ false) : nullptr;
+}
+
 bool ACreatorCharacter::ApplyBodySlider(const FBodySliderRow& Row, float V)
 {
 	const bool bApplied = BodySliders::Apply(Body, Row, V);
