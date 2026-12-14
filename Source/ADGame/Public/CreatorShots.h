@@ -33,6 +33,10 @@ namespace CreatorShots
 	ADGAME_API bool Capture(UWorld* World, const FBox& Body, const FView& View, const FString& File, FIntPoint Size = FIntPoint(900, 1200),
 		const FPostProcessSettings* PostProcess = nullptr);
 
+	/** Captures World from a camera pose (e.g. the creator rig's) with a horizontal FOV in degrees into File (PNG). */
+	ADGAME_API bool CaptureFrom(UWorld* World, const FVector& Eye, const FRotator& Rotation, float HorizontalFov, const FString& File, FIntPoint Size = FIntPoint(1280, 720),
+		const FPostProcessSettings* PostProcess = nullptr);
+
 	/** Saved/Screenshots/Creator/<Name>.png */
 	ADGAME_API FString DefaultPath(const FString& Name);
 }

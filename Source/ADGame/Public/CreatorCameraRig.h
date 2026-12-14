@@ -75,6 +75,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Creator|Camera")
 	ECreatorCameraPreset GetLastPreset() const { return LastPreset; }
 
+	float GetHorizontalFov() const { return FieldOfView; }
+
 	const FCreatorSubjectFrame& GetSubjectFrame() const { return SubjectFrame; }
 
 	/** Tag that marks the subject actor in the stage map. */

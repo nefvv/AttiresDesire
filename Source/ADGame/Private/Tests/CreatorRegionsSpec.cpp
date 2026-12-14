@@ -438,7 +438,7 @@ void FCreatorRegionsSpec::Define()
 			WearHair(false, [this, Done]()
 			{
 				const UMaterialParameterCollectionInstance* Params = World->GetParameterCollectionInstance(Look->ToonParameters);
-				auto HighlightStrength = [Params]()
+				auto StrengthOf = [Params]()
 				{
 					FLinearColor Color = FLinearColor::Black;
 					Params->GetVectorParameterValue(ToonMaterials::HighlightColor, Color);
@@ -446,12 +446,12 @@ void FCreatorRegionsSpec::Define()
 				};
 				UCreatorLookSubsystem* LookSubsystem = World->GetSubsystem<UCreatorLookSubsystem>();
 				if (!TestNotNull(TEXT("look subsystem"), LookSubsystem)) { TearDown(); Done.Execute(); return; }
-				TestEqual(TEXT("highlight starts off"), HighlightStrength(), 0.f);
+				TestEqual(TEXT("highlight starts off"), StrengthOf(), 0.f);
 
 				// Hover highlight toggles.
 				Controller->SetHoveredRegion(TEXT("arms"));
 				TestEqual(TEXT("hover reaches the character"), Character->GetHighlightedRegion(), FName(TEXT("arms")));
-				TestEqual(TEXT("highlight on"), HighlightStrength(), 1.f);
+				TestEqual(TEXT("highlight on"), StrengthOf(), 1.f);
 				TestTrue(TEXT("subsystem knows"), LookSubsystem->IsHighlightActive());
 				FLinearColor A0 = FLinearColor::Black;
 				Params->GetVectorParameterValue(TEXT("HighlightA0"), A0);
@@ -469,7 +469,7 @@ void FCreatorRegionsSpec::Define()
 				Character->SetBodySlider(TEXT("height"), 0.5f);
 				Settle();
 				Controller->SetHoveredRegion(NAME_None);
-				TestEqual(TEXT("highlight off"), HighlightStrength(), 0.f);
+				TestEqual(TEXT("highlight off"), StrengthOf(), 0.f);
 				TestFalse(TEXT("subsystem knows (off)"), LookSubsystem->IsHighlightActive());
 
 				// A click selects the pressed region.
