@@ -274,6 +274,8 @@ M0 measurement (D18; render test `AttiresDesire.Render.Creator`, RTX 5080 dev ma
 | Slider drag | morph weights, same frame (no rebuild) | morph weights, same frame |
 | Character (hair + top), LOD0 | 32,848 triangles, 5 sections, 1 component | 33,584 triangles (no body hiding), 5 sections, 3 components |
 
+M1 re-measure with the region masks and color regions (task 3; render test, 40 swaps, headless-equivalent dev machine): Mutable hair swap avg 30.0 / p95 48.1 ms, top on avg 33.2 / p95 35.4 ms, top off avg 27.0 / p95 39.0 ms; `perf.ps1` (97 swaps) avg 36.7 / p95 54.2 ms, +0.36 MB per swap, frame 2.76 ms avg (p95 3.21), GPU 1.96 ms avg at baseline: no change from M0 (the masks add 0.2 MB of textures and one texture sample per tinted pixel).
+
 Mutable swaps take 2-3 frames. With real-time morph targets the body sliders don't touch Mutable at all, so the "commit to Mutable on release" step is not needed.
 
 ### 5.4 Item catalog (NFR-061)
