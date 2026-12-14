@@ -23,6 +23,23 @@
       "macro": "cupsize",
       "macro_at_min": 0.0,
       "macro_at_max": 1.0
+    },
+    "muscle": {
+      "macro": "muscle",
+      "macro_at_min": 0.0,
+      "macro_at_max": 1.0
+    },
+    "hips": {
+      "targets": {
+        "min": "measure-hips-circ-decr",
+        "max": "measure-hips-circ-incr"
+      }
+    }
+  },
+  "half_stages": {
+    "chest_max": {
+      "macro_value": 0.75,
+      "morph": "chest_max_half"
     }
   },
   "bone_scale_sliders": {
@@ -58,7 +75,12 @@
       "weight_min",
       "weight_max",
       "chest_min",
-      "chest_max"
+      "chest_max",
+      "chest_max_half",
+      "muscle_min",
+      "muscle_max",
+      "hips_min",
+      "hips_max"
     ]
   }
 }
