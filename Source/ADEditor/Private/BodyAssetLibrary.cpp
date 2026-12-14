@@ -10,6 +10,9 @@
 #include "LODUtilities.h"
 #include "PhysicsAssetUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "ReferenceSkeleton.h"
 
 bool UBodyAssetLibrary::GenerateReducedLOD(USkeletalMesh* Mesh, int32 LodIndex, float TrianglePercentage, float ScreenSize)
 {
@@ -110,5 +113,108 @@ bool UBodyAssetLibrary::SyncSkeletonReferencePose(USkeletalMesh* Mesh)
 	Skeleton->Modify();
 	Skeleton->UpdateReferencePoseFromMesh(Mesh);
 	Skeleton->MarkPackageDirty();
+	return true;
+}
+
+TArray<FString> UBodyAssetLibrary::DescribePhysicsAsset(USkeletalMesh* Mesh)
+{
+	TArray<FString> Lines;
+	const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+	TArray<FTransform> Comp;
+	Comp.SetNum(Ref.GetNum());
+	for (int32 I = 0; I < Ref.GetNum(); ++I)
+	{
+		const int32 P = Ref.GetParentIndex(I);
+		Comp[I] = P == INDEX_NONE ? Ref.GetRefBonePose()[I] : Ref.GetRefBonePose()[I] * Comp[P];
+		Lines.Add(FString::Printf(TEXT("bone %d %s parent %s pos %s"), I, *Ref.GetBoneName(I).ToString(), P == INDEX_NONE ? TEXT("-") : *Ref.GetBoneName(P).ToString(), *Comp[I].GetLocation().ToString()));
+	}
+	if (UPhysicsAsset* Physics = Mesh->GetPhysicsAsset())
+	{
+		for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
+		{
+			const FKAggregateGeom& G = Body->AggGeom;
+			FString Shapes;
+			for (const FKSphereElem& E : G.SphereElems) { Shapes += FString::Printf(TEXT(" sphere c=%s r=%.1f"), *E.Center.ToString(), E.Radius); }
+			for (const FKSphylElem& E : G.SphylElems) { Shapes += FString::Printf(TEXT(" sphyl c=%s rot=%s r=%.1f len=%.1f"), *E.Center.ToString(), *E.Rotation.ToString(), E.Radius, E.Length); }
+			for (const FKBoxElem& E : G.BoxElems) { Shapes += FString::Printf(TEXT(" box c=%s x=%.1f y=%.1f z=%.1f"), *E.Center.ToString(), E.X, E.Y, E.Z); }
+			Lines.Add(FString::Printf(TEXT("body %s %s collision=%d"), *Body->BoneName.ToString(), *Shapes, static_cast<int32>(Body->CollisionReponse)));
+		}
+	}
+	return Lines;
+}
+
+bool UBodyAssetLibrary::BuildPickPhysicsAsset(USkeletalMesh* Mesh, const TArray<FPickBodySpec>& Specs)
+{
+	UPhysicsAsset* Physics = Mesh ? Mesh->GetPhysicsAsset() : nullptr;
+	if (!Physics || Specs.IsEmpty())
+	{
+		UE_LOG(LogADEditor, Error, TEXT("BuildPickPhysicsAsset: no physics asset or no bodies."));
+		return false;
+	}
+	const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+	auto RestTransform = [&Ref](int32 BoneIndex)
+	{
+		FTransform T = FTransform::Identity;
+		for (int32 I = BoneIndex; I != INDEX_NONE; I = Ref.GetParentIndex(I))
+		{
+			T = T * Ref.GetRefBonePose()[I];
+		}
+		return T;
+	};
+
+	Physics->Modify();
+	while (Physics->SkeletalBodySetups.Num() > 0)
+	{
+		FPhysicsAssetUtils::DestroyBody(Physics, 0);
+	}
+	const FPhysAssetCreateParams Params;
+	for (const FPickBodySpec& Spec : Specs)
+	{
+		const int32 BoneIndex = Ref.FindBoneIndex(Spec.Bone);
+		if (BoneIndex == INDEX_NONE)
+		{
+			UE_LOG(LogADEditor, Error, TEXT("BuildPickPhysicsAsset: bone %s not in %s."), *Spec.Bone.ToString(), *Mesh->GetName());
+			return false;
+		}
+		const int32 Body = FPhysicsAssetUtils::CreateNewBody(Physics, Spec.Bone, Params);
+		if (Body == INDEX_NONE)
+		{
+			UE_LOG(LogADEditor, Error, TEXT("BuildPickPhysicsAsset: could not create the body for %s."), *Spec.Bone.ToString());
+			return false;
+		}
+		USkeletalBodySetup* Setup = Physics->SkeletalBodySetups[Body];
+		Setup->Modify();
+		Setup->AggGeom.EmptyElements();
+		Setup->CollisionReponse = EBodyCollisionResponse::BodyCollision_Enabled;
+		Setup->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+		Setup->PhysicsType = PhysType_Kinematic;
+
+		const FTransform Rest = RestTransform(BoneIndex);
+		const FVector Mid = (Spec.A + Spec.B) * 0.5;
+		const double Length = (Spec.B - Spec.A).Size();
+		if (Length < 0.1)
+		{
+			FKSphereElem Sphere;
+			Sphere.Center = Rest.InverseTransformPosition(Mid);
+			Sphere.Radius = Spec.Radius;
+			Setup->AggGeom.SphereElems.Add(Sphere);
+		}
+		else
+		{
+			const FVector LocalAxis = Rest.InverseTransformVectorNoScale((Spec.B - Spec.A) / Length);
+			FKSphylElem Capsule;
+			Capsule.Center = Rest.InverseTransformPosition(Mid);
+			Capsule.Rotation = FQuat::FindBetweenNormals(FVector::UpVector, LocalAxis).Rotator();
+			Capsule.Radius = Spec.Radius;
+			Capsule.Length = Length; // cylinder part; the caps extend Radius beyond A and B
+			Setup->AggGeom.SphylElems.Add(Capsule);
+		}
+		Setup->InvalidatePhysicsData();
+		Setup->CreatePhysicsMeshes();
+	}
+	Physics->UpdateBodySetupIndexMap();
+	Physics->UpdateBoundsBodiesArray();
+	Physics->RefreshPhysicsAssetChange();
+	Physics->MarkPackageDirty();
 	return true;
 }
