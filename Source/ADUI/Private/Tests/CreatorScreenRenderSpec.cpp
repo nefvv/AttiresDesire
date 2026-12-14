@@ -172,11 +172,6 @@ void FCreatorScreenRenderSpec::Define()
 			{
 				Settle(8, [this, Done, Model]()
 				{
-					{
-						UADButton* B = Screen->GetPresetButton(ECreatorCameraPreset::Full);
-						const FSlateBrush Brush = B->GetStyle() ? B->GetStyle()->NormalBase : FSlateBrush();
-						AddInfo(FString::Printf(TEXT("DEBUG style=%s brush drawas=%d tint=%s size=%s"), B->GetStyle() ? *B->GetStyle()->GetName() : TEXT("null"), (int32)Brush.DrawAs, *Brush.TintColor.GetSpecifiedColor().ToString(), *Brush.GetImageSize().ToString()));
-					}
 					Shoot(TEXT("creator_body_tab"));
 					Screen->GetBodySliders()[0]->HandleCaptureBegin();
 					Screen->GetBodySliders()[0]->HandleValueChanged(0.82f);

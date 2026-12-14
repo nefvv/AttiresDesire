@@ -11,6 +11,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "CommonInputSubsystem.h"
 #include "CreatorCameraRig.h"
 #include "CreatorCharacter.h"
 #include "CreatorPlayerController.h"
@@ -249,6 +250,16 @@ void UCreatorScreen::NativeOnDeactivated()
 	TabPreviousHandle.Unregister();
 	TabNextHandle.Unregister();
 	Super::NativeOnDeactivated();
+}
+
+UWidget* UCreatorScreen::NativeGetDesiredFocusTarget() const
+{
+	const UCommonInputSubsystem* Input = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
+	if (!Input || Input->GetCurrentInputType() != ECommonInputType::Gamepad || !Tabs || !ViewModel)
+	{
+		return nullptr;
+	}
+	return Tabs->FindTab(ViewModel->GetSelectedCategory());
 }
 
 void UCreatorScreen::OnTabPrevious()

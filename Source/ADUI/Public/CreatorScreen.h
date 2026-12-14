@@ -61,6 +61,8 @@ protected:
 	virtual bool Initialize() override;
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
+	/** Gamepad: focus the open tab so D-pad / stick navigation works. Mouse and keyboard: no UI focus, the keys stay with the camera. */
+	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 private:
 	void BuildLayout();
