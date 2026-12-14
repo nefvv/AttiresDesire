@@ -6,6 +6,7 @@
     "body_a"
   ],
   "mesh": "SK_Hair_Ponytail01.fbx",
+  "morphSource": "SK_Hair_Ponytail01.src.fbx",
   "textures": [
     {
       "file": "T_Hair_Ponytail01_M.png",

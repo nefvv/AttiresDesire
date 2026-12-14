@@ -6,8 +6,10 @@ Run headless (Blender 5.3; no add-ons needed), after Scripts/Blender/build_base_
 Placeholders only (CLAUDE.md §11: agents don't author final art). Every item is an offset shell of
 body_a faces chosen by a geometric rule, so it follows the real conventions without hand modelling:
     * skin weights = the body's weights of the covered vertices (bones of SK_BodyA_Skeleton);
-    * morph targets weight_min/_max, chest_min/_max = the body's shape keys, each re-offset along the
-      normals of that key's shape (clothing-follows-body approach 2, spec §5.2, D17);
+    * NO morph targets here: the item drafts (<Name>.src.fbx, neutral shape + skin weights only) get
+      the body's slider morphs from the item pipeline's morph transfer step
+      (Scripts/Blender/transfer_body_morphs.py, run by Scripts/Editor/import_item.py because the
+      manifests have "morphSource"; spec §5.2, D17, D36), the same way a real item would;
     * an outer and an inner (flipped) layer joined by a rim, so the item needs no two-sided material.
 The height slider is a bone scale (D31): items follow it through their skin weights.
 
@@ -23,7 +25,8 @@ positions (Mutable's Remove Mesh matches vertices by position). Regions never in
     torso             skin faces under top_tank_01 at least 3 cm from its edge (in every shape key)
 
 Output (all overwritten, the script is idempotent):
-    <item_id>/SK_<Name>.fbx, body_a_regions/SK_BodyA_Hide_<region>.fbx, placeholders.blend,
+    <item_id>/SK_<Name>.src.fbx (the draft; SK_<Name>.fbx is made from it by the transfer step),
+    body_a_regions/SK_BodyA_Hide_<region>.fbx, placeholders.blend,
     placeholders.build.json (rules, offsets, triangle counts per item).
 The body_a.blend opened as input is not modified (the result is saved under --out only).
 """
@@ -465,12 +468,12 @@ def main():
         make_shell(obj, *offsets)
         if "ponytail" in item:
             add_ponytail(obj, item["ponytail"])
+        strip_shape_keys(obj)   # the morphs come from the transfer step (see module docstring)
         objs[item["id"]] = obj
         record["items"][item["id"]] = {
             "mesh": item["mesh"], "material": item["material"], "kind": item["kind"],
             "body_faces": len(faces), "triangles": triangles(obj), "vertices": len(obj.data.vertices),
-            "shape_keys": [k.name for k in obj.data.shape_keys.key_blocks[1:]],
-            "shape_key_max_delta_cm": max_key_deltas(obj),
+            "morphs": "from the morph transfer step (<mesh>.morphs.json next to the item mesh)",
             "hides_body_regions": item.get("hides", []),
         }
         log(f"{item['id']}: {len(faces)} body faces -> {triangles(obj)} triangles")
@@ -488,7 +491,7 @@ def main():
         log(f"region {region}: {len(faces)} skin faces")
 
     for item in ITEMS:
-        export_fbx(objs[item["id"]], rig, os.path.join(out_dir, item["id"], f"{item['mesh']}.fbx"))
+        export_fbx(objs[item["id"]], rig, os.path.join(out_dir, item["id"], f"{item['mesh']}.src.fbx"))
     for region, spec in REGIONS.items():
         export_fbx(region_objs[region], rig, os.path.join(out_dir, "body_a_regions", f"{spec['mesh']}.fbx"))
 

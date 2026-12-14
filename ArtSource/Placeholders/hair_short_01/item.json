@@ -6,6 +6,7 @@
     "body_a"
   ],
   "mesh": "SK_Hair_Short01.fbx",
+  "morphSource": "SK_Hair_Short01.src.fbx",
   "textures": [
     {
       "file": "T_Hair_Short01_M.png",

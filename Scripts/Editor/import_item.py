@@ -10,7 +10,10 @@ Everything the item needs is in its manifest `ArtSource/**/<ItemId>/item.json` (
       "colorRegions": [ {"name": "main", "color": "#4D73B3"} ],   # 1-3 for outfit items and accessories (FR-026)
       "hidesBodyRegions": ["torso"], "tags": ["placeholder"],
       "slotFallback": false, "retired": false, "replacedBy": "",
-      "requiredMorphs": ["weight_min", "weight_max"],            # optional: morphs that must exist on the imported mesh (from the Blender transfer step, spec §5.2)
+      "morphSource": "SK_Top_Tank01.src.fbx",                    # optional: draft FBX (skinned to the base skeleton, no shape keys); the import first runs the
+                                                                  # Blender morph transfer step (Scripts/Blender/transfer_body_morphs.py, spec §5.2) which writes "mesh"
+                                                                  # with every body slider morph (needs Blender 5.x: $env:AD_BLENDER or the default install folder)
+      "requiredMorphs": ["weight_min", "weight_max"],            # optional: morphs that must exist on the imported mesh (added automatically from the transfer step)
       "license": { "source": "Own|MakeHuman|OpenSource|AIGenerated|Commissioned|Bought", "author": "...", "spdx": "...",
                    "attribution": "...", "originUrl": "...", "generator": "...", "termsRef": "ArtSource/licenses/<file>", "createdAt": "YYYY-MM-DD" }
     }
@@ -137,9 +140,10 @@ def import_one(manifest_path, definition_only, material_only=False):
         skeleton = unreal.load_asset(lib.SKELETON_PATH.format(stem=lib.base_stem(bases[0])))
         if skeleton is None:
             raise RuntimeError(f"skeleton of base '{bases[0]}' missing: import the base body first")
+        carried = lib.run_morph_transfer(manifest)
         mesh = lib.import_skeletal(os.path.join(manifest["_dir"], manifest["mesh"]), dest, sk_name, skeleton)
         names = {str(n) for n in mesh.get_all_morph_target_names()}
-        missing = sorted(set(manifest.get("requiredMorphs", [])) - names)
+        missing = sorted((set(manifest.get("requiredMorphs", [])) | set(carried)) - names)
         if missing:
             raise RuntimeError(f"{item_id}: mesh lacks the body slider morphs {missing} (spec §5.2)")
         if not unreal.BodyAssetLibrary.generate_reduced_lod(mesh, 1, lib.LOD1_TRIANGLES, lib.LOD1_SCREEN_SIZE):

@@ -1,0 +1,84 @@
+{
+  "item_mesh": "SK_Top_Tank01",
+  "body": "ArtSource/MakeHuman/body_a/body_a.blend",
+  "body_morphs": [
+    "weight_min",
+    "weight_max",
+    "chest_min",
+    "chest_max",
+    "chest_max_half",
+    "muscle_min",
+    "muscle_max",
+    "hips_min",
+    "hips_max"
+  ],
+  "carried": {
+    "weight_min": 2.377,
+    "weight_max": 1.79,
+    "chest_min": 2.105,
+    "chest_max": 7.432,
+    "chest_max_half": 3.718,
+    "muscle_min": 1.952,
+    "muscle_max": 1.619,
+    "hips_min": 0.659,
+    "hips_max": 1.295
+  },
+  "not_reaching": {},
+  "falloff_cm": {
+    "near": 2.0,
+    "far": 5.0
+  },
+  "min_delta_cm": 0.005,
+  "vertices": 2340,
+  "clearance": {
+    "distance_cm": -1.201,
+    "combination": [
+      "chest_max",
+      "muscle_min"
+    ],
+    "vertices_inside": 136,
+    "vertices_checked": 2196,
+    "single_keys": {
+      "neutral": {
+        "distance_cm": 0.271,
+        "vertices_inside": 0
+      },
+      "chest_min": {
+        "distance_cm": -0.522,
+        "vertices_inside": 9
+      },
+      "chest_max_half": {
+        "distance_cm": -0.432,
+        "vertices_inside": 48
+      },
+      "chest_max": {
+        "distance_cm": -1.192,
+        "vertices_inside": 127
+      },
+      "hips_min": {
+        "distance_cm": 0.242,
+        "vertices_inside": 0
+      },
+      "hips_max": {
+        "distance_cm": 0.271,
+        "vertices_inside": 0
+      },
+      "muscle_min": {
+        "distance_cm": -0.109,
+        "vertices_inside": 9
+      },
+      "muscle_max": {
+        "distance_cm": -0.169,
+        "vertices_inside": 16
+      },
+      "weight_min": {
+        "distance_cm": -0.42,
+        "vertices_inside": 28
+      },
+      "weight_max": {
+        "distance_cm": 0.008,
+        "vertices_inside": 0
+      }
+    }
+  }
+}
