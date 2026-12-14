@@ -13,6 +13,34 @@ namespace BodySliders
 		return FVector2f(FMath::Max(0.f, 1.f - 2.f * C), FMath::Max(0.f, 2.f * C - 1.f));
 	}
 
+	/** One side: u in [0,1] -> (full morph weight, half morph weight). */
+	static FVector2f SideWeights(float U, bool bHalf)
+	{
+		if (!bHalf)
+		{
+			return FVector2f(U, 0.f);
+		}
+		return U <= 0.5f ? FVector2f(0.f, 2.f * U) : FVector2f(2.f * U - 1.f, 2.f - 2.f * U);
+	}
+
+	FStagedMorphWeights StagedWeights(float V, bool bMinHalf, bool bMaxHalf)
+	{
+		const float C = FMath::Clamp(V, 0.f, 1.f);
+		const FVector2f Min = SideWeights(FMath::Max(0.f, 1.f - 2.f * C), bMinHalf);
+		const FVector2f Max = SideWeights(FMath::Max(0.f, 2.f * C - 1.f), bMaxHalf);
+		FStagedMorphWeights Out;
+		Out.Min = Min.X;
+		Out.MinHalf = Min.Y;
+		Out.Max = Max.X;
+		Out.MaxHalf = Max.Y;
+		return Out;
+	}
+
+	FStagedMorphWeights StagedWeights(const FBodySliderRow& Row, float V)
+	{
+		return StagedWeights(V, !Row.MinHalfMorph.IsNone(), !Row.MaxHalfMorph.IsNone());
+	}
+
 	float BoneScale(const FBodySliderRow& Row, float V)
 	{
 		const float C = FMath::Clamp(V, 0.f, 1.f);
@@ -21,15 +49,25 @@ namespace BodySliders
 
 	static bool ApplyMorphs(USkeletalMeshComponent* Mesh, const USkeletalMesh* Asset, const FBodySliderRow& Row, float V)
 	{
-		if (!Asset->FindMorphTarget(Row.MinMorph) || !Asset->FindMorphTarget(Row.MaxMorph))
+		if (!Asset->FindMorphTarget(Row.MinMorph) || !Asset->FindMorphTarget(Row.MaxMorph)
+			|| (!Row.MinHalfMorph.IsNone() && !Asset->FindMorphTarget(Row.MinHalfMorph))
+			|| (!Row.MaxHalfMorph.IsNone() && !Asset->FindMorphTarget(Row.MaxHalfMorph)))
 		{
-			UE_LOG(LogADCharacter, Warning, TEXT("Body slider morphs %s/%s missing on %s."),
-				*Row.MinMorph.ToString(), *Row.MaxMorph.ToString(), *Asset->GetName());
+			UE_LOG(LogADCharacter, Warning, TEXT("Body slider morphs %s/%s (half-way %s/%s) missing on %s."),
+				*Row.MinMorph.ToString(), *Row.MaxMorph.ToString(), *Row.MinHalfMorph.ToString(), *Row.MaxHalfMorph.ToString(), *Asset->GetName());
 			return false;
 		}
-		const FVector2f Weights = MorphWeights(V);
-		Mesh->SetMorphTarget(Row.MinMorph, Weights.X);
-		Mesh->SetMorphTarget(Row.MaxMorph, Weights.Y);
+		const FStagedMorphWeights Weights = StagedWeights(Row, V);
+		Mesh->SetMorphTarget(Row.MinMorph, Weights.Min);
+		Mesh->SetMorphTarget(Row.MaxMorph, Weights.Max);
+		if (!Row.MinHalfMorph.IsNone())
+		{
+			Mesh->SetMorphTarget(Row.MinHalfMorph, Weights.MinHalf);
+		}
+		if (!Row.MaxHalfMorph.IsNone())
+		{
+			Mesh->SetMorphTarget(Row.MaxHalfMorph, Weights.MaxHalf);
+		}
 		return true;
 	}
 
@@ -71,17 +109,18 @@ namespace BodySliders
 		{
 			return 0;
 		}
-		const FVector2f Weights = MorphWeights(V);
+		const FStagedMorphWeights Weights = StagedWeights(Row, V);
 		int32 Set = 0;
-		if (Asset->FindMorphTarget(Row.MinMorph))
+		const TPair<FName, float> Morphs[] = {
+			{ Row.MinMorph, Weights.Min }, { Row.MaxMorph, Weights.Max },
+			{ Row.MinHalfMorph, Weights.MinHalf }, { Row.MaxHalfMorph, Weights.MaxHalf } };
+		for (const TPair<FName, float>& Morph : Morphs)
 		{
-			Mesh->SetMorphTarget(Row.MinMorph, Weights.X);
-			++Set;
-		}
-		if (Asset->FindMorphTarget(Row.MaxMorph))
-		{
-			Mesh->SetMorphTarget(Row.MaxMorph, Weights.Y);
-			++Set;
+			if (!Morph.Key.IsNone() && Asset->FindMorphTarget(Morph.Key))
+			{
+				Mesh->SetMorphTarget(Morph.Key, Morph.Value);
+				++Set;
+			}
 		}
 		return Set;
 	}

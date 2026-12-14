@@ -1,6 +1,7 @@
 #include "ItemValidation.h"
 
 #include "ADEditorLog.h"
+#include "Animation/MorphTarget.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -20,6 +21,45 @@ namespace
 	{
 		const FString Stem = ItemRules::BaseStem(Base);
 		return FString::Printf(TEXT("/Game/AttiresDesire/Characters/Base/%s/%s.%s"), *Stem, *Name, *Name);
+	}
+}
+
+namespace
+{
+	/** Neutral (bind pose) vertex positions of LOD0. */
+	TArray<FVector3f> Lod0Positions(const USkeletalMesh& Mesh)
+	{
+		TArray<FSoftSkinVertex> Vertices;
+		TArray<FVector3f> Out;
+		if (const FSkeletalMeshModel* Model = Mesh.GetImportedModel(); Model && Model->LODModels.Num() > 0)
+		{
+			Model->LODModels[0].GetVertices(Vertices);
+			Out.Reserve(Vertices.Num());
+			for (const FSoftSkinVertex& Vertex : Vertices)
+			{
+				Out.Add(Vertex.Position);
+			}
+		}
+		return Out;
+	}
+
+	/** Per body morph: neutral positions of the vertices it moves by >= ItemRules::BodyMorphMovesCm. */
+	TMap<FName, TArray<FVector3f>> MovedBodyPoints(const USkeletalMesh& Body)
+	{
+		const TArray<FVector3f> Positions = Lod0Positions(Body);
+		TMap<FName, TArray<FVector3f>> Out;
+		for (const UMorphTarget* Morph : Body.GetMorphTargets())
+		{
+			TArray<FVector3f>& Points = Out.Add(Morph->GetFName());
+			for (const FMorphTargetDelta& Delta : Morph->GetMorphTargetDeltas(0))
+			{
+				if (Positions.IsValidIndex(Delta.SourceIdx) && Delta.PositionDelta.Size() >= ItemRules::BodyMorphMovesCm)
+				{
+					Points.Add(Positions[Delta.SourceIdx]);
+				}
+			}
+		}
+		return Out;
 	}
 }
 
@@ -183,6 +223,16 @@ namespace ItemValidation
 					{
 						Error(FString::Printf(TEXT("morph target '%s' does not exist on the body '%s' (items carry the body slider morphs under the same names, spec §5.2)"), *Morph->GetName(), *Base.ToString()));
 					}
+				}
+				// Every body slider morph that moves the body next to the item must exist on the item (D17, D36).
+				TSet<FName> ItemMorphs;
+				for (const UMorphTarget* Morph : Mesh->GetMorphTargets())
+				{
+					ItemMorphs.Add(Morph->GetFName());
+				}
+				for (const FName Missing : ItemRules::MissingBodyMorphs(MovedBodyPoints(*Body), Lod0Positions(*Mesh), ItemMorphs))
+				{
+					Error(FString::Printf(TEXT("morph target '%s' of the body '%s' moves the body next to the item but the item lacks it: run the morph transfer step (Scripts/Blender/transfer_body_morphs.py, \"morphSource\" in item.json, spec §5.2)"), *Missing.ToString(), *Base.ToString()));
 				}
 				for (const FName Region : Item.HidesBodyRegions)
 				{

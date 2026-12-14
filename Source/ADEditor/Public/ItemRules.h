@@ -47,6 +47,20 @@ namespace ItemRules
 	 */
 	ADEDITOR_API TArray<FItemProblem> CheckCatalog(const TArray<FCatalogItem>& Items, const TSet<FName>& Ledger);
 
+	/** Body morph moves a body vertex at least this far (cm) for it to count as "moving" an item next to it. */
+	constexpr float BodyMorphMovesCm = 0.1f;
+	/** An item is "reached" by a body morph when a body vertex it moves is within this distance (cm) of an item vertex. */
+	constexpr float BodyMorphReachCm = 1.5f;
+
+	/**
+	 * Body slider morphs the item must carry (spec §5.2, D17, D36: items carry every body slider morph). BodyMovedPoints maps
+	 * each body morph to the neutral positions of the body vertices it moves by at least BodyMorphMovesCm. A morph is required
+	 * when one of those points is within ReachCm of an item vertex (ItemPoints, neutral positions, same space). The only
+	 * exemption is therefore "the morph does not move the body anywhere near the item" (e.g. hair has no chest morphs, hips
+	 * morphs don't reach a top that ends above the hips), which is computed, not listed per item. Returns the missing names, sorted.
+	 */
+	ADEDITOR_API TArray<FName> MissingBodyMorphs(const TMap<FName, TArray<FVector3f>>& BodyMovedPoints, const TArray<FVector3f>& ItemPoints, const TSet<FName>& ItemMorphs, float ReachCm = BodyMorphReachCm);
+
 	/** Schema/item-ids.json: every ItemId ever released, append-only ({"ids": [...]}). */
 	ADEDITOR_API FString LedgerPath();
 	ADEDITOR_API TSet<FName> LoadLedger();

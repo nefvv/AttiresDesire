@@ -56,6 +56,13 @@ namespace DevPanelTest
 			{
 				State.Morphs.Add(Row->MinMorph, Body->GetMorphTarget(Row->MinMorph));
 				State.Morphs.Add(Row->MaxMorph, Body->GetMorphTarget(Row->MaxMorph));
+				for (const FName& Half : { Row->MinHalfMorph, Row->MaxHalfMorph })
+				{
+					if (!Half.IsNone())
+					{
+						State.Morphs.Add(Half, Body->GetMorphTarget(Half));
+					}
+				}
 			}
 			else if (Anim)
 			{
@@ -164,6 +171,8 @@ void FCreatorDevPanelSpec::Define()
 			Console.ProcessUserConsoleInput(TEXT("ad.Body weight 0.8"), *GLog, World);
 			Console.ProcessUserConsoleInput(TEXT("ad.Body chest 0.15"), *GLog, World);
 			Console.ProcessUserConsoleInput(TEXT("ad.Body height 0.9"), *GLog, World);
+			Console.ProcessUserConsoleInput(TEXT("ad.Body muscle 0.9"), *GLog, World);
+			Console.ProcessUserConsoleInput(TEXT("ad.Body hips 0.3"), *GLog, World);
 			const DevPanelTest::FBodyState ViaConsole = DevPanelTest::Capture(Character, Sliders);
 
 			Console.ProcessUserConsoleInput(TEXT("ad.Body reset"), *GLog, World);
@@ -173,10 +182,15 @@ void FCreatorDevPanelSpec::Define()
 			TestTrue(TEXT("panel weight"), CreatorDevPanel::SetBodySlider(Character, TEXT("weight"), 0.8f));
 			TestTrue(TEXT("panel chest"), CreatorDevPanel::SetBodySlider(Character, TEXT("chest"), 0.15f));
 			TestTrue(TEXT("panel height"), CreatorDevPanel::SetBodySlider(Character, TEXT("height"), 0.9f));
+			TestTrue(TEXT("panel muscle"), CreatorDevPanel::SetBodySlider(Character, TEXT("muscle"), 0.9f));
+			TestTrue(TEXT("panel hips"), CreatorDevPanel::SetBodySlider(Character, TEXT("hips"), 0.3f));
+			TestEqual(TEXT("the five M1 sliders come from DT_BodySliders (data-driven)"), Character->GetBodySliderIds().Num(), 5);
 			TestFalse(TEXT("unknown slider rejected"), CreatorDevPanel::SetBodySlider(Character, TEXT("nope"), 0.5f));
 			const DevPanelTest::FBodyState ViaPanel = DevPanelTest::Capture(Character, Sliders);
 			TestTrue(TEXT("panel and ad.Body give the same body state (values, morph weights, bone scales)"), ViaPanel == ViaConsole);
 			TestEqual(TEXT("weight_max morph = 2*0.8-1"), ViaPanel.Morphs.FindRef(TEXT("weight_max")), 0.6f, 1e-4f);
+			TestEqual(TEXT("muscle_max morph = 2*0.9-1"), ViaPanel.Morphs.FindRef(TEXT("muscle_max")), 0.8f, 1e-4f);
+			TestEqual(TEXT("hips_min morph = 1-2*0.3"), ViaPanel.Morphs.FindRef(TEXT("hips_min")), 0.4f, 1e-4f);
 
 			CreatorDevPanel::ResetBody(Character);
 			TestTrue(TEXT("panel reset equals ad.Body reset"), DevPanelTest::Capture(Character, Sliders) == Neutral);

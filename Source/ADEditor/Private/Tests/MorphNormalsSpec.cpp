@@ -1,4 +1,5 @@
 #include "Animation/MorphTarget.h"
+#include "BodySliders.h"
 #include "Engine/SkeletalMesh.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -22,14 +23,24 @@ namespace MorphNormalsTest
 	 * Weight * normal delta, normalized: morph normals blend linearly) with the normal of the morphed
 	 * geometry at that weight (area-weighted face normals, positions welded across UV/section seams).
 	 */
+	FResult Check(const USkeletalMesh* Mesh, const TArray<TPair<FName, float>>& Stack);
+
 	FResult Check(const USkeletalMesh* Mesh, FName Morph, float Weight)
 	{
+		return Check(Mesh, { { Morph, Weight } });
+	}
+
+	/** Same for a stack of morphs applied together (a slider value drives up to two morphs of one side, spec §5.2 two-stage). */
+	FResult Check(const USkeletalMesh* Mesh, const TArray<TPair<FName, float>>& Stack)
+	{
 		FResult Result;
-		const UMorphTarget* Target = Mesh->FindMorphTarget(Morph);
 		const FSkeletalMeshLODModel& Model = Mesh->GetImportedModel()->LODModels[0];
-		if (!Target)
+		for (const TPair<FName, float>& Entry : Stack)
 		{
-			return Result;
+			if (!Mesh->FindMorphTarget(Entry.Key))
+			{
+				return Result;
+			}
 		}
 		TArray<FSoftSkinVertex> Vertices;
 		Model.GetVertices(Vertices);
@@ -39,13 +50,23 @@ namespace MorphNormalsTest
 		{
 			Positions[I] = Vertices[I].Position;
 		}
-		TMap<int32, const FMorphTargetDelta*> Deltas;
-		for (const FMorphTargetDelta& Delta : Target->GetMorphTargetDeltas(0))
+		struct FBlended
 		{
-			if (Positions.IsValidIndex(Delta.SourceIdx))
+			FVector3f Position = FVector3f::ZeroVector;
+			FVector3f Normal = FVector3f::ZeroVector;
+		};
+		TMap<int32, FBlended> Deltas;
+		for (const TPair<FName, float>& Entry : Stack)
+		{
+			for (const FMorphTargetDelta& Delta : Mesh->FindMorphTarget(Entry.Key)->GetMorphTargetDeltas(0))
 			{
-				Positions[Delta.SourceIdx] += Delta.PositionDelta * Weight;
-				Deltas.Add(Delta.SourceIdx, &Delta);
+				if (Positions.IsValidIndex(Delta.SourceIdx) && Entry.Value != 0.f)
+				{
+					Positions[Delta.SourceIdx] += Delta.PositionDelta * Entry.Value;
+					FBlended& Blended = Deltas.FindOrAdd(Delta.SourceIdx);
+					Blended.Position += Delta.PositionDelta * Entry.Value;
+					Blended.Normal += Delta.TangentZDelta * Entry.Value;
+				}
 			}
 		}
 
@@ -83,12 +104,12 @@ namespace MorphNormalsTest
 			return Sum.GetSafeNormal();
 		};
 
-		for (const TPair<int32, const FMorphTargetDelta*>& Entry : Deltas)
+		for (const TPair<int32, FBlended>& Entry : Deltas)
 		{
 			const FSoftSkinVertex& Vertex = Vertices[Entry.Key];
 			const FVector3f GeometricNormal = Geometric(Entry.Key);
-			const FVector3f Rendered = (FVector3f(Vertex.TangentZ) + Entry.Value->TangentZDelta * Weight).GetSafeNormal();
-			if (GeometricNormal.IsNearlyZero() || Entry.Value->PositionDelta.Size() < 0.05f)
+			const FVector3f Rendered = (FVector3f(Vertex.TangentZ) + Entry.Value.Normal).GetSafeNormal();
+			if (GeometricNormal.IsNearlyZero() || Entry.Value.Position.Size() < 0.05f)
 			{
 				continue; // only vertices that move noticeably
 			}
@@ -112,12 +133,13 @@ END_DEFINE_SPEC(FMorphNormalsSpec)
 
 void FMorphNormalsSpec::Define()
 {
-	It("renders morph normals that match the morphed body and top at full and half weight", [this]()
+	const TCHAR* Meshes[] = {
+		TEXT("/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA.SK_BodyA"),
+		TEXT("/Game/AttiresDesire/Items/Top/top_tank_01/SK_Top_Tank01.SK_Top_Tank01"),
+	};
+
+	It("renders morph normals that match the morphed body and top at full and half weight", [this, Meshes]()
 	{
-		const TCHAR* Meshes[] = {
-			TEXT("/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA.SK_BodyA"),
-			TEXT("/Game/AttiresDesire/Items/Top/top_tank_01/SK_Top_Tank01.SK_Top_Tank01"),
-		};
 		for (const TCHAR* Path : Meshes)
 		{
 			const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, Path);
@@ -125,7 +147,8 @@ void FMorphNormalsSpec::Define()
 			{
 				continue;
 			}
-			for (const FName Morph : { FName("chest_max"), FName("chest_min"), FName("weight_max"), FName("weight_min") })
+			for (const FName Morph : { FName("chest_max"), FName("chest_max_half"), FName("chest_min"), FName("weight_max"), FName("weight_min"),
+				FName("muscle_max"), FName("muscle_min"), FName("hips_max"), FName("hips_min") })
 			{
 				for (const float Weight : { 1.f, 0.5f })
 				{
@@ -135,6 +158,50 @@ void FMorphNormalsSpec::Define()
 					// A normal off by more than 90 degrees faces away from the surface: renders black / inverted (M0 chest bug).
 					TestEqual(*FString::Printf(TEXT("%s %s @%.1f: vertices with normals > 90 deg off the surface"), *Mesh->GetName(), *Morph.ToString(), Weight), R.Over90, 0);
 				}
+			}
+		}
+	});
+
+	// Two-stage chest (spec §5.2, M0 known issue): the in-between chest values blend normals over half the rotation.
+	It("two-stage chest: the in-between normals under the breast are closer to the surface than with a single stage", [this, Meshes]()
+	{
+		for (const TCHAR* Path : Meshes)
+		{
+			const USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, Path);
+			if (!TestNotNull(Path, Mesh))
+			{
+				continue;
+			}
+			// Slider 0.625 and 0.75 and 0.875 on the max side: single stage = chest_max at weight 2V-1; two stages = BodySliders::StagedWeights.
+			const bool bBody = Path == Meshes[0];
+			float WorstSingle = 0.f;
+			float WorstStaged = 0.f;
+			for (const float V : { 0.625f, 0.75f, 0.875f })
+			{
+				const MorphNormalsTest::FResult Single = MorphNormalsTest::Check(Mesh, { { FName("chest_max"), 2.f * V - 1.f } });
+				const FStagedMorphWeights W = BodySliders::StagedWeights(V, false, true);
+				const MorphNormalsTest::FResult Staged = MorphNormalsTest::Check(Mesh, { { FName("chest_max_half"), W.MaxHalf }, { FName("chest_max"), W.Max } });
+				AddInfo(FString::Printf(TEXT("%s chest slider %.3f: single stage max %.0f deg (%d > 60 deg, %d > 90 deg), two stages max %.0f deg (%d > 60 deg, %d > 90 deg)"),
+					*Mesh->GetName(), V, Single.MaxDegrees, Single.Over60, Single.Over90, Staged.MaxDegrees, Staged.Over60, Staged.Over90));
+				WorstSingle = FMath::Max(WorstSingle, Single.MaxDegrees);
+				WorstStaged = FMath::Max(WorstStaged, Staged.MaxDegrees);
+				TestEqual(*FString::Printf(TEXT("%s chest %.3f: no normal > 90 deg off with two stages"), *Mesh->GetName(), V), Staged.Over90, 0);
+				if (bBody)
+				{
+					TestTrue(*FString::Printf(TEXT("%s chest %.3f: two stages are not worse than one (%.0f vs %.0f deg)"), *Mesh->GetName(), V, Staged.MaxDegrees, Single.MaxDegrees),
+						Staged.MaxDegrees <= Single.MaxDegrees + 1.f);
+				}
+			}
+			AddInfo(FString::Printf(TEXT("%s: worst in-between chest normal error %.0f deg single stage -> %.0f deg two stages"), *Mesh->GetName(), WorstSingle, WorstStaged));
+			if (bBody)
+			{
+				// The body is exact: the half-way stage must clearly cut the in-between error (M0: 50 deg at slider 0.75 under the breast).
+				TestTrue(*FString::Printf(TEXT("%s: two stages cut the worst in-between error (%.0f -> %.0f deg)"), *Mesh->GetName(), WorstSingle, WorstStaged), WorstStaged <= 0.6f * WorstSingle);
+			}
+			else
+			{
+				// Items carry the transfer's own error (their normals sit at ~50 deg at full chest weight, single or two stages): stay under the M0 bound of 62 deg.
+				TestTrue(*FString::Printf(TEXT("%s: in-between chest normals with two stages stay within the M0 bound (%.0f deg <= 62)"), *Mesh->GetName(), WorstStaged), WorstStaged <= 62.f);
 			}
 		}
 	});

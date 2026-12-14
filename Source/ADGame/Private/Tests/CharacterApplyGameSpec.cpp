@@ -229,13 +229,15 @@ void FCharacterApplyGameSpec::Define()
 					Next.Body.Add(TEXT("weight"), 0.8f);
 					Next.Body.Add(TEXT("chest"), 0.2f);
 					Next.Body.Add(TEXT("height"), 0.9f);
+					Next.Body.Add(TEXT("muscle"), 0.9f);
+					Next.Body.Add(TEXT("hips"), 0.1f);
 
 					bool bCalled = false;
 					Character->ApplyCharacterData(Next, FOnCharacterApplied::CreateLambda([this, &bCalled](const FCharacterApplyResult& Result)
 					{
 						bCalled = true;
 						TestTrue(TEXT("colors in the diff"), Result.Diff.bColors);
-						TestEqual(TEXT("three sliders"), Result.Diff.Sliders.Num(), 3);
+						TestEqual(TEXT("five sliders"), Result.Diff.Sliders.Num(), 5);
 						TestTrue(TEXT("no item changes"), Result.Diff.Items.IsEmpty());
 						TestEqual(TEXT("no swaps"), Result.ItemSwaps, 0);
 						TestTrue(TEXT("materials were colored"), Result.MaterialsColored > 0);
@@ -253,6 +255,17 @@ void FCharacterApplyGameSpec::Define()
 					USkeletalMeshComponent* Body = Character->GetBodyMesh();
 					TestEqual(TEXT("weight_max = 2*0.8-1"), Body->GetMorphTarget(TEXT("weight_max")), 0.6f, 1e-4f);
 					TestEqual(TEXT("chest_min = 1-2*0.2"), Body->GetMorphTarget(TEXT("chest_min")), 0.6f, 1e-4f);
+					TestEqual(TEXT("muscle_max = 2*0.9-1"), Body->GetMorphTarget(TEXT("muscle_max")), 0.8f, 1e-4f);
+					TestEqual(TEXT("hips_min = 1-2*0.1"), Body->GetMorphTarget(TEXT("hips_min")), 0.8f, 1e-4f);
+					TestEqual(TEXT("no half-way chest morph on the min side"), Body->GetMorphTarget(TEXT("chest_max_half")), 0.f, 1e-4f);
+					// Two-stage chest (spec §5.2): slider 0.75 = the half-way shape alone, 1 = the full shape alone.
+					Character->SetBodySlider(TEXT("chest"), 0.75f);
+					TestEqual(TEXT("chest 0.75: half-way morph 1"), Body->GetMorphTarget(TEXT("chest_max_half")), 1.f, 1e-4f);
+					TestEqual(TEXT("chest 0.75: full morph 0"), Body->GetMorphTarget(TEXT("chest_max")), 0.f, 1e-4f);
+					Character->SetBodySlider(TEXT("chest"), 1.f);
+					TestEqual(TEXT("chest 1: half-way morph 0"), Body->GetMorphTarget(TEXT("chest_max_half")), 0.f, 1e-4f);
+					TestEqual(TEXT("chest 1: full morph 1"), Body->GetMorphTarget(TEXT("chest_max")), 1.f, 1e-4f);
+					Character->SetBodySlider(TEXT("chest"), 0.2f);
 					Character->SetBodySlider(TEXT("weight"), 0.8f);
 
 					// Cost of a change (read, diff, sliders, colors), alternating two looks: spec §5.3 "same frame".
