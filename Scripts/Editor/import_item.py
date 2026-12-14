@@ -22,11 +22,14 @@ item violates a validator rule (budgets, naming, ...); the failing item's assets
 Select what to import with environment variables (the editor must be closed):
     $env:AD_ITEM = "top_tank_01"            # an ItemId or a path to an item.json; unset = every manifest under ArtSource/
     $env:AD_DEFINITION_ONLY = "1"           # only (re)write DA_<ItemId> from the manifest on the existing assets (migration), no mesh / texture import
+    $env:AD_MATERIAL_ONLY = "1"             # keep the imported mesh; (re)import the textures, set up MI_<Name> (color group, region mask) and rewrite DA_<ItemId>
     ./Scripts/run_editor_script.ps1 Scripts/Editor/import_item.py
 Afterwards: ./Scripts/run_editor_script.ps1 Scripts/Editor/build_character_object.py (CO_Character is generated from the item definitions, D32),
 bump [AttiresDesire.Catalog] Version in Config/DefaultGame.ini, commit Schema/item-ids.json.
 
 Creates under /Game/AttiresDesire/Items/<Slot>/<ItemId>/: SK_<Name> (LOD0 + LOD1 50 %), MI_<Name>, T_<Name>_<Use>, DA_<ItemId>.
+MI_<Name> gets the color-region setup (spec §5): ColorGroup = the group of the item's slot (C++ CharacterColors::GroupForSlot, via
+UItemImportLibrary) and RegionMask = the "M" texture (R/G/B = color region 0/1/2, one region per `colorRegions` entry).
 Thumbnails are not rendered here (needs a GPU; the thumbnail tool comes with the creator UI, FR-032).
 """
 
@@ -78,7 +81,32 @@ def ensure_definition(dest, manifest, lic, mesh):
     return item
 
 
-def import_one(manifest_path, definition_only):
+def setup_material(manifest, dest, mi_name, t_stem, lic, keep):
+    """Imports the manifest's textures and creates / updates MI_<Name>: Color = first region, BaseColorTexture (BC),
+    ColorGroup of the slot and RegionMask (M). Adds the texture names to keep."""
+    base_texture = None
+    mask_texture = None
+    for tex in manifest.get("textures", []):
+        tname = f"{t_stem}_{tex['use']}"
+        texture = lib.import_texture(os.path.join(manifest["_dir"], tex["file"]), dest, tname, tex["use"])
+        lib.write_license_tags(texture, lic)
+        lib.save(texture)
+        keep.add(tname)
+        if tex["use"] == "BC":
+            base_texture = texture
+        elif tex["use"] == "M":
+            mask_texture = texture
+    first = manifest["colorRegions"][0]["color"] if manifest.get("colorRegions") else "#808080"
+    linear = unreal.MathLibrary.conv_color_to_linear_color(lib.hex_color(first))
+    mi = placeholder_material.ensure_instance(dest, mi_name, linear, base_texture) if base_texture else placeholder_material.ensure_instance(dest, mi_name, linear)
+    group = unreal.ItemImportLibrary.color_group_for_item(
+        lib.enum_value(unreal.ItemSlot, manifest["slot"], "slot"),
+        lib.enum_value(unreal.AccessorySlot, manifest.get("accessorySlot", "None"), "accessory slot"))
+    placeholder_material.set_region_setup(mi, group, mask_texture)
+    return mi
+
+
+def import_one(manifest_path, definition_only, material_only=False):
     manifest = lib.load_manifest(manifest_path)
     item_id = manifest["itemId"]
     lic = lib.license_record(manifest)            # fails before anything is written
@@ -94,6 +122,14 @@ def import_one(manifest_path, definition_only):
         existing = unreal.load_asset(path)
         mesh = existing.get_editor_property("mesh")
         item = ensure_definition(dest, manifest, lic, None)
+    elif material_only:
+        path = f"{dest}/DA_{item_id}"
+        if not unreal.EditorAssetLibrary.does_asset_exist(path):
+            raise RuntimeError(f"{path} does not exist: run without AD_MATERIAL_ONLY first")
+        mesh = unreal.load_asset(path).get_editor_property("mesh")
+        keep = {sk_name, mi_name, f"DA_{item_id}"}
+        setup_material(manifest, dest, mi_name, t_stem, lic, keep)
+        item = ensure_definition(dest, manifest, lic, None)
     else:
         if "mesh" not in manifest:
             raise RuntimeError(f"{item_id}: manifest has no 'mesh'")
@@ -108,20 +144,8 @@ def import_one(manifest_path, definition_only):
             raise RuntimeError(f"{item_id}: mesh lacks the body slider morphs {missing} (spec §5.2)")
         if not unreal.BodyAssetLibrary.generate_reduced_lod(mesh, 1, lib.LOD1_TRIANGLES, lib.LOD1_SCREEN_SIZE):
             raise RuntimeError(f"could not generate LOD1 for {sk_name}")
-        base_texture = None
         keep = {sk_name, mi_name, f"DA_{item_id}"}
-        for tex in manifest.get("textures", []):
-            tname = f"{t_stem}_{tex['use']}"
-            texture = lib.import_texture(os.path.join(manifest["_dir"], tex["file"]), dest, tname, tex["use"])
-            lib.write_license_tags(texture, lic)
-            lib.save(texture)
-            keep.add(tname)
-            if tex["use"] == "BC":
-                base_texture = texture
-        first = manifest["colorRegions"][0]["color"] if manifest.get("colorRegions") else "#808080"
-        c = lib.hex_color(first)
-        linear = unreal.MathLibrary.conv_color_to_linear_color(c)
-        mi = placeholder_material.ensure_instance(dest, mi_name, linear, base_texture) if base_texture else placeholder_material.ensure_instance(dest, mi_name, linear)
+        mi = setup_material(manifest, dest, mi_name, t_stem, lic, keep)
         materials = list(mesh.get_editor_property("materials"))
         for m in materials:
             m.set_editor_property("material_interface", mi)
@@ -157,7 +181,8 @@ def main():
     manifests = lib.find_manifests(selector)
     if not manifests:
         raise RuntimeError("no item.json manifests found under ArtSource/")
-    items = [import_one(path, definition_only) for path in manifests]
+    material_only = os.environ.get("AD_MATERIAL_ONLY", "") == "1"
+    items = [import_one(path, definition_only, material_only) for path in manifests]
     for item in items:
         check_and_register(item)
     lib.log("done")

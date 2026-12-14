@@ -99,6 +99,9 @@ public:
 	void RemoveActor(AActor* Owner);
 
 	void SetVariant(const FLookVariant& NewVariant);
+
+	/** After a variant switch put other materials on the registered components (characters re-write their region colors). */
+	FSimpleMulticastDelegate OnMaterialsChanged;
 	const FLookVariant& GetVariant() const { return Variant; }
 
 	/** Outline width in pixels at 1080p (MPC_Toon OutlineWidth; scaled by ad.Look.OutlineScale from the quality preset). */

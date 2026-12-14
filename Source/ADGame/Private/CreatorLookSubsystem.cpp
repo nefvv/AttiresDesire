@@ -262,6 +262,7 @@ void UCreatorLookSubsystem::SetVariant(const FLookVariant& NewVariant)
 		ApplyTo(Target);
 	}
 	ApplyPostProcess();
+	OnMaterialsChanged.Broadcast();
 	UE_LOG(LogADGame, Display, TEXT("ad.Look = %s (shading %s, outline %s, AA %s)"), *Variant.ToString(), *ShadingName(Variant.Shading),
 		*OutlineName(Variant.Outline), *AAName(Variant.AntiAliasing));
 }

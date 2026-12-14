@@ -24,6 +24,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AD|Items")
 	static TArray<FString> CheckItem(UItemDefinition* Item);
 
+	/** The `ColorGroup` material parameter value for the materials of items of Slot (CharacterColors::GroupForSlot), so Python never mirrors the numbers. */
+	UFUNCTION(BlueprintCallable, Category = "AD|Items")
+	static int32 ColorGroupForItem(EItemSlot Slot, EAccessorySlot AccessorySlot);
+
+	/** The `ColorGroup` value of a base body part: "skin", "eyes" or "brows"; -1 for other names. */
+	UFUNCTION(BlueprintCallable, Category = "AD|Items")
+	static int32 ColorGroupForBodyPart(const FString& Part);
+
 	/** Appends the id to Schema/item-ids.json (idempotent). */
 	UFUNCTION(BlueprintCallable, Category = "AD|Items")
 	static bool AddToLedger(FName ItemId);

@@ -1,5 +1,7 @@
 #include "ToonLook.h"
 
+#include "CharacterApply.h"
+
 #include "Engine/Texture.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -27,6 +29,26 @@ namespace ToonMaterials
 			if (Source->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureParameter), Texture) && Texture)
 			{
 				Instance->SetTextureParameterValue(TextureParameter, Texture);
+			}
+			// Color regions (spec §5): group, mask and the region colors already set on the source.
+			for (const TCHAR* Name : { CharacterColors::GroupParameter })
+			{
+				float Value;
+				if (Source->GetScalarParameterValue(FHashedMaterialParameterInfo(Name), Value))
+				{
+					Instance->SetScalarParameterValue(Name, Value);
+				}
+			}
+			if (Source->GetTextureParameterValue(FHashedMaterialParameterInfo(CharacterColors::MaskParameter), Texture) && Texture)
+			{
+				Instance->SetTextureParameterValue(CharacterColors::MaskParameter, Texture);
+			}
+			for (const TCHAR* Name : CharacterColors::RegionColorParameters)
+			{
+				if (Source->GetVectorParameterValue(FHashedMaterialParameterInfo(Name), Color))
+				{
+					Instance->SetVectorParameterValue(Name, Color);
+				}
 			}
 		}
 		return Instance;

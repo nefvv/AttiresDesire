@@ -6,10 +6,20 @@
     "body_a"
   ],
   "mesh": "SK_Top_Tank01.fbx",
+  "textures": [
+    {
+      "file": "T_Top_Tank01_M.png",
+      "use": "M"
+    }
+  ],
   "colorRegions": [
     {
       "name": "main",
       "color": "#4D73B3"
+    },
+    {
+      "name": "trim",
+      "color": "#E8E8EE"
     }
   ],
   "hidesBodyRegions": [

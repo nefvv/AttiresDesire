@@ -322,7 +322,7 @@ void FItemCatalogSpec::Define()
 				if (TestNotNull(TEXT("top_tank_01"), Top))
 				{
 					TestEqual(TEXT("slot"), Top->Slot, EItemSlot::Top);
-					TestEqual(TEXT("regions"), Top->ColorRegions.Num(), 1);
+					TestEqual(TEXT("regions (main, trim: M1 region masks)"), Top->ColorRegions.Num(), 2);
 					TestTrue(TEXT("fits body_a"), Top->FitsBase(TEXT("body_a")));
 				}
 				const FCatalogItem* HairFallback = C.GetFallback(EItemSlot::Hair, TEXT("body_a"));

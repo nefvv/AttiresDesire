@@ -249,7 +249,10 @@ int32 FItemCatalog::ApplyFallbacks(FCharacterData& Data, TArray<FString>* OutNot
 		}
 		if (ItemSlots::RequiresItem(Slot))
 		{
-			UE_LOG(LogADCharacter, Warning, TEXT("%s: item '%s' is unknown and slot %s has no fallback item; keeping the id."), *Path, *Id, *ItemSlots::ParameterName(Slot));
+			if (!Id.IsEmpty()) // an empty required slot is just "not chosen yet" (no items for eyes, brows, mouth, pose before their M1 tasks)
+			{
+				UE_LOG(LogADCharacter, Warning, TEXT("%s: item '%s' is unknown and slot %s has no fallback item; keeping the id."), *Path, *Id, *ItemSlots::ParameterName(Slot));
+			}
 			return nullptr;
 		}
 		Id.Reset();
