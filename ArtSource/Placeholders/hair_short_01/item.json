@@ -1,0 +1,29 @@
+{
+  "itemId": "hair_short_01",
+  "slot": "Hair",
+  "accessorySlot": "None",
+  "compatibleBases": [
+    "body_a"
+  ],
+  "mesh": "SK_Hair_Short01.fbx",
+  "colorRegions": [
+    {
+      "name": "main",
+      "color": "#3A261E"
+    }
+  ],
+  "hidesBodyRegions": [],
+  "tags": [
+    "placeholder"
+  ],
+  "slotFallback": true,
+  "retired": false,
+  "replacedBy": "",
+  "license": {
+    "source": "Own",
+    "author": "Attire's Desire project (generated placeholder, Scripts/Blender/build_placeholder_items.py, derived from the MakeHuman CC0 base mesh)",
+    "originUrl": "http://www.makehumancommunity.org/",
+    "termsRef": "ArtSource/licenses/makehuman-cc0.md",
+    "createdAt": "2026-11-25"
+  }
+}

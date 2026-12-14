@@ -7,6 +7,20 @@ namespace AssetLicense
 		return { SourceKey, AuthorKey, SpdxKey, AttributionKey, OriginUrlKey, GeneratorKey, TermsRefKey, ApprovedShareAlikeKey };
 	}
 
+	TMap<FString, FString> ToRecord(const FAssetLicense& License)
+	{
+		TMap<FString, FString> Record;
+		Record.Add(SourceKey, StaticEnum<EAssetSource>()->GetNameStringByValue(static_cast<int64>(License.Source)));
+		Record.Add(AuthorKey, License.Author);
+		Record.Add(SpdxKey, License.Spdx);
+		Record.Add(AttributionKey, License.Attribution);
+		Record.Add(OriginUrlKey, License.OriginUrl);
+		Record.Add(GeneratorKey, License.Generator);
+		Record.Add(TermsRefKey, License.TermsRef);
+		Record.Add(ApprovedShareAlikeKey, License.bApprovedShareAlike ? TEXT("true") : TEXT("false"));
+		return Record;
+	}
+
 	static FString Get(const TMap<FString, FString>& Record, const TCHAR* Key)
 	{
 		const FString* Value = Record.Find(Key);

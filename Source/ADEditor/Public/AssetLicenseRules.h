@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ItemDefinition.h"
 
 /**
  * License rules of spec §10.1/§10.3 (FR-133) on a flat key/value record. Until UItemDefinition
@@ -20,6 +21,9 @@ namespace AssetLicense
 
 	/** All keys, in the order of FAssetLicense. */
 	ADEDITOR_API TArray<const TCHAR*> AllKeys();
+
+	/** The record of an item's FAssetLicense in the flat key/value form Check() reads. */
+	ADEDITOR_API TMap<FString, FString> ToRecord(const FAssetLicense& License);
 
 	/** Returns human-readable problems; empty means the record is complete. */
 	ADEDITOR_API TArray<FString> Check(const TMap<FString, FString>& Record);

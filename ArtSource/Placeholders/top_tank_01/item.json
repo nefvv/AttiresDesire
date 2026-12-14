@@ -1,0 +1,31 @@
+{
+  "itemId": "top_tank_01",
+  "slot": "Top",
+  "accessorySlot": "None",
+  "compatibleBases": [
+    "body_a"
+  ],
+  "mesh": "SK_Top_Tank01.fbx",
+  "colorRegions": [
+    {
+      "name": "main",
+      "color": "#4D73B3"
+    }
+  ],
+  "hidesBodyRegions": [
+    "torso"
+  ],
+  "tags": [
+    "placeholder"
+  ],
+  "slotFallback": false,
+  "retired": false,
+  "replacedBy": "",
+  "license": {
+    "source": "Own",
+    "author": "Attire's Desire project (generated placeholder, Scripts/Blender/build_placeholder_items.py, derived from the MakeHuman CC0 base mesh)",
+    "originUrl": "http://www.makehumancommunity.org/",
+    "termsRef": "ArtSource/licenses/makehuman-cc0.md",
+    "createdAt": "2026-11-25"
+  }
+}
