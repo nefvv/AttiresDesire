@@ -20,18 +20,7 @@
       "body_faces": 408,
       "triangles": 1868,
       "vertices": 936,
-      "shape_keys": [
-        "weight_min",
-        "weight_max",
-        "chest_min",
-        "chest_max"
-      ],
-      "shape_key_max_delta_cm": {
-        "weight_min": 0.02,
-        "weight_max": 0.0,
-        "chest_min": 0.0,
-        "chest_max": 0.0
-      },
+      "morphs": "from the morph transfer step (<mesh>.morphs.json next to the item mesh)",
       "hides_body_regions": []
     },
     "hair_ponytail_01": {
@@ -41,18 +30,7 @@
       "body_faces": 278,
       "triangles": 1380,
       "vertices": 694,
-      "shape_keys": [
-        "weight_min",
-        "weight_max",
-        "chest_min",
-        "chest_max"
-      ],
-      "shape_key_max_delta_cm": {
-        "weight_min": 0.0,
-        "weight_max": 0.0,
-        "chest_min": 0.0,
-        "chest_max": 0.0
-      },
+      "morphs": "from the morph transfer step (<mesh>.morphs.json next to the item mesh)",
       "hides_body_regions": []
     },
     "top_tank_01": {
@@ -62,18 +40,7 @@
       "body_faces": 1098,
       "triangles": 4680,
       "vertices": 2340,
-      "shape_keys": [
-        "weight_min",
-        "weight_max",
-        "chest_min",
-        "chest_max"
-      ],
-      "shape_key_max_delta_cm": {
-        "weight_min": 2.671,
-        "weight_max": 2.045,
-        "chest_min": 2.221,
-        "chest_max": 9.138
-      },
+      "morphs": "from the morph transfer step (<mesh>.morphs.json next to the item mesh)",
       "hides_body_regions": [
         "torso"
       ]
@@ -82,8 +49,8 @@
   "regions": {
     "torso": {
       "mesh": "SK_BodyA_Hide_torso",
-      "body_skin_faces": 454,
-      "triangles": 908,
+      "body_skin_faces": 452,
+      "triangles": 904,
       "from_item": "top_tank_01",
       "margin_cm": 3.0
     }

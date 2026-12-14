@@ -4,8 +4,10 @@ The rules (license completeness, budgets, naming) are NOT here: they live in C++
 the validators), so the import script and `validate.ps1` agree. This module only moves data into Unreal.
 """
 
+import glob
 import json
 import os
+import subprocess
 
 import unreal
 
@@ -73,6 +75,43 @@ def load_manifest(path):
         raise RuntimeError(f"{path}: the folder name must be the itemId '{manifest['itemId']}'")
     manifest["_dir"] = os.path.dirname(path)
     return manifest
+
+
+def find_blender():
+    """Blender 5.x for the morph transfer step: $AD_BLENDER, else the default install folder."""
+    env = os.environ.get("AD_BLENDER", "")
+    if env and os.path.isfile(env):
+        return env
+    candidates = sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender *\blender.exe"), reverse=True)
+    if candidates:
+        return candidates[0]
+    raise RuntimeError("Blender not found for the morph transfer step (spec §5.2): set AD_BLENDER to blender.exe")
+
+
+def run_morph_transfer(manifest):
+    """Morph transfer step (spec §5.2, §10.2, D17): when the manifest has "morphSource" (draft FBX: skinned to the base
+    skeleton, no shape keys), Scripts/Blender/transfer_body_morphs.py gives it every body slider morph of the first
+    compatible base and writes `mesh` (+ <mesh>.morphs.json). Returns the morphs the output carries (required on the
+    imported mesh), or [] when the manifest has no morphSource (the FBX is expected to carry them already)."""
+    source = manifest.get("morphSource")
+    if not source:
+        return []
+    base = manifest["compatibleBases"][0]
+    body_blend = os.path.join(REPO, "ArtSource", "MakeHuman", base, f"{base}.blend")
+    if not os.path.isfile(body_blend):
+        raise RuntimeError(f"{manifest['itemId']}: {body_blend} not found: build the base body first (Scripts/Blender/build_base_body.py)")
+    out = os.path.join(manifest["_dir"], manifest["mesh"])
+    command = [find_blender(), "--background", "--python", os.path.join(REPO, "Scripts", "Blender", "transfer_body_morphs.py"), "--",
+               "--body", body_blend, "--item", os.path.join(manifest["_dir"], source), "--out", out]
+    log(f"{manifest['itemId']}: morph transfer from {base}: {' '.join(command[3:])}")
+    result = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
+    for line in result.stdout.splitlines():
+        if "[transfer_body_morphs]" in line:
+            log(line.split("[transfer_body_morphs]", 1)[1].strip())
+    if result.returncode != 0 or not os.path.isfile(out):
+        raise RuntimeError(f"{manifest['itemId']}: morph transfer failed (exit {result.returncode}):\n" + "\n".join(result.stdout.splitlines()[-15:]))
+    with open(os.path.splitext(out)[0] + ".morphs.json", encoding="utf-8") as f:
+        return sorted(json.load(f)["carried"])
 
 
 def hex_color(text):

@@ -62,6 +62,58 @@ void FBodySlidersSpec::Define()
 		});
 	});
 
+	Describe("StagedWeights, two-stage morphs (spec §5.2)", [this]()
+	{
+		auto Expect = [this](const TCHAR* What, const FStagedMorphWeights& W, float Min, float MinHalf, float Max, float MaxHalf)
+		{
+			TestEqual(*FString::Printf(TEXT("%s: min"), What), W.Min, Min, 1e-5f);
+			TestEqual(*FString::Printf(TEXT("%s: min half"), What), W.MinHalf, MinHalf, 1e-5f);
+			TestEqual(*FString::Printf(TEXT("%s: max"), What), W.Max, Max, 1e-5f);
+			TestEqual(*FString::Printf(TEXT("%s: max half"), What), W.MaxHalf, MaxHalf, 1e-5f);
+		};
+		It("with a half-way max morph: weights at 0, 0.25, 0.5, 0.75, 1 (piecewise linear neutral -> half -> full)", [this, Expect]()
+		{
+			Expect(TEXT("0"), BodySliders::StagedWeights(0.f, false, true), 1.f, 0.f, 0.f, 0.f);
+			Expect(TEXT("0.25"), BodySliders::StagedWeights(0.25f, false, true), 0.5f, 0.f, 0.f, 0.f);
+			Expect(TEXT("0.5 neutral"), BodySliders::StagedWeights(0.5f, false, true), 0.f, 0.f, 0.f, 0.f);
+			Expect(TEXT("0.625"), BodySliders::StagedWeights(0.625f, false, true), 0.f, 0.f, 0.f, 0.5f);
+			Expect(TEXT("0.75 = half-way shape"), BodySliders::StagedWeights(0.75f, false, true), 0.f, 0.f, 0.f, 1.f);
+			Expect(TEXT("0.875"), BodySliders::StagedWeights(0.875f, false, true), 0.f, 0.f, 0.5f, 0.5f);
+			Expect(TEXT("1 = full shape"), BodySliders::StagedWeights(1.f, false, true), 0.f, 0.f, 1.f, 0.f);
+		});
+		It("the shape between the stages is the linear interpolation of the stage shapes", [this]()
+		{
+			// Shape = WHalf * Half + WFull * Full with Half = D/2 (half-way) and Full = D: slider 0.5..1 must give u * D with u = 2V - 1
+			// only if the half-way shape is exactly half of the full one; in general it is piecewise linear through the half-way shape.
+			for (float V = 0.5f; V <= 1.f; V += 0.0625f)
+			{
+				const FStagedMorphWeights W = BodySliders::StagedWeights(V, false, true);
+				const float U = 2.f * V - 1.f;
+				const float Shape = W.MaxHalf * 0.5f + W.Max * 1.f; // stage shapes in units of the full delta, half-way = 0.5
+				TestEqual(*FString::Printf(TEXT("V=%.4f"), V), Shape, U, 1e-5f);
+			}
+		});
+		It("is the single-stage mapping without half-way morphs and continuous at the stage edges", [this]()
+		{
+			for (float V : { 0.f, 0.1f, 0.25f, 0.5f, 0.7f, 1.f })
+			{
+				const FStagedMorphWeights W = BodySliders::StagedWeights(V, false, false);
+				TestEqual(TEXT("min"), W.Min, BodySliders::MorphWeights(V).X);
+				TestEqual(TEXT("max"), W.Max, BodySliders::MorphWeights(V).Y);
+				TestEqual(TEXT("no half weights"), W.MinHalf + W.MaxHalf, 0.f);
+			}
+			const FStagedMorphWeights Below = BodySliders::StagedWeights(0.75f - 1e-4f, false, true);
+			const FStagedMorphWeights Above = BodySliders::StagedWeights(0.75f + 1e-4f, false, true);
+			TestEqual(TEXT("half weight continuous at 0.75"), Below.MaxHalf, Above.MaxHalf, 1e-3f);
+			TestEqual(TEXT("full weight continuous at 0.75"), Below.Max, Above.Max, 1e-3f);
+		});
+		It("supports a half-way min stage symmetrically", [this, Expect]()
+		{
+			Expect(TEXT("0.25 min half"), BodySliders::StagedWeights(0.25f, true, false), 0.f, 1.f, 0.f, 0.f);
+			Expect(TEXT("0 min full"), BodySliders::StagedWeights(0.f, true, false), 1.f, 0.f, 0.f, 0.f);
+		});
+	});
+
 	Describe("BoneScale (D31)", [this]()
 	{
 		It("maps 0 / 0.5 / 1 to MinScale / 1 / MaxScale, linear in between", [this]()
@@ -100,6 +152,55 @@ void FBodySlidersSpec::Define()
 			World->DestroyWorld(false);
 			World = nullptr;
 			Comp = nullptr;
+		});
+
+		It("has exactly the five M1 sliders: weight, chest, muscle, hips (morphs) and height (bone scale)", [this]()
+		{
+			if (!TestNotNull(TEXT("DT_BodySliders"), Table) || !TestNotNull(TEXT("SK_BodyA"), Mesh))
+			{
+				return;
+			}
+			TArray<FName> Ids = Table->GetRowNames();
+			Ids.Sort(FNameLexicalLess());
+			TestEqual(TEXT("slider ids"), FString::JoinBy(Ids, TEXT(","), [](const FName& N) { return N.ToString(); }), FString(TEXT("chest,height,hips,muscle,weight")));
+			for (const TCHAR* Id : { TEXT("muscle"), TEXT("hips") })
+			{
+				const FBodySliderRow* Row = Table->FindRow<FBodySliderRow>(Id, TEXT("test"), false);
+				if (!TestNotNull(FString::Printf(TEXT("row %s"), Id), Row))
+				{
+					continue;
+				}
+				TestTrue(FString::Printf(TEXT("%s is a morph slider"), Id), Row->Driver == EBodySliderDriver::MorphTargets);
+				TestEqual(FString::Printf(TEXT("%s min morph name"), Id), Row->MinMorph.ToString(), FString::Printf(TEXT("%s_min"), Id));
+				TestEqual(FString::Printf(TEXT("%s max morph name"), Id), Row->MaxMorph.ToString(), FString::Printf(TEXT("%s_max"), Id));
+				TestNotNull(FString::Printf(TEXT("%s min morph on mesh"), Id), Mesh->FindMorphTarget(Row->MinMorph));
+				TestNotNull(FString::Printf(TEXT("%s max morph on mesh"), Id), Mesh->FindMorphTarget(Row->MaxMorph));
+				TestTrue(FString::Printf(TEXT("%s single stage"), Id), Row->MinHalfMorph.IsNone() && Row->MaxHalfMorph.IsNone());
+				TestEqual(FString::Printf(TEXT("%s default"), Id), Row->DefaultValue, 0.5f);
+			}
+		});
+
+		It("maps the chest in two stages (half-way morph on the max side) through the data table", [this]()
+		{
+			const FBodySliderRow* Row = Table ? Table->FindRow<FBodySliderRow>(TEXT("chest"), TEXT("test"), false) : nullptr;
+			if (!TestNotNull(TEXT("chest row"), Row) || !TestNotNull(TEXT("SK_BodyA"), Mesh))
+			{
+				return;
+			}
+			TestEqual(TEXT("max half-way morph"), Row->MaxHalfMorph, FName(TEXT("chest_max_half")));
+			TestTrue(TEXT("min side stays single stage (its normals blend within 11 deg)"), Row->MinHalfMorph.IsNone());
+			TestNotNull(TEXT("chest_max_half on the body"), Mesh->FindMorphTarget(Row->MaxHalfMorph));
+			struct FCase { float V; float Half; float Full; };
+			const FCase Cases[] = { { 0.5f, 0.f, 0.f }, { 0.625f, 0.5f, 0.f }, { 0.75f, 1.f, 0.f }, { 0.875f, 0.5f, 0.5f }, { 1.f, 0.f, 1.f } };
+			for (const FCase& Case : Cases)
+			{
+				TestTrue(TEXT("Apply"), BodySliders::Apply(Comp, *Row, Case.V));
+				TestEqual(*FString::Printf(TEXT("chest %.3f: half-way morph"), Case.V), Comp->GetMorphTarget(Row->MaxHalfMorph), Case.Half, 1e-4f);
+				TestEqual(*FString::Printf(TEXT("chest %.3f: full morph"), Case.V), Comp->GetMorphTarget(Row->MaxMorph), Case.Full, 1e-4f);
+			}
+			TestTrue(TEXT("Apply 0"), BodySliders::Apply(Comp, *Row, 0.f));
+			TestEqual(TEXT("chest 0: min morph"), Comp->GetMorphTarget(Row->MinMorph), 1.f, 1e-4f);
+			TestEqual(TEXT("chest 0: half-way morph off"), Comp->GetMorphTarget(Row->MaxHalfMorph), 0.f, 1e-4f);
 		});
 
 		It("maps weight and chest to morphs and height to a bone scale", [this]()
@@ -262,7 +363,7 @@ void FBodySlidersSpec::Define()
 			TestTrue(TEXT("LOD1 is 45-55 % of LOD0"), Lod1 >= 0.45 * Lod0 && Lod1 <= 0.55 * Lod0);
 			const FSkeletalMeshLODInfo* Lod1Info = Body->GetLODInfo(1);
 			TestTrue(TEXT("LOD1 only for small screen sizes (creator stays on LOD0)"), Lod1Info && Lod1Info->ScreenSize.Default <= 0.35f);
-			for (const TCHAR* Name : { TEXT("weight_min"), TEXT("weight_max"), TEXT("chest_min"), TEXT("chest_max") })
+			for (const TCHAR* Name : { TEXT("weight_min"), TEXT("weight_max"), TEXT("chest_min"), TEXT("chest_max"), TEXT("chest_max_half"), TEXT("muscle_min"), TEXT("muscle_max"), TEXT("hips_min"), TEXT("hips_max") })
 			{
 				const UMorphTarget* Morph = Body->FindMorphTarget(Name);
 				TestTrue(FString::Printf(TEXT("%s has LOD1 data"), Name), Morph && Morph->HasDataForLOD(1));

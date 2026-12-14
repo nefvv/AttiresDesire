@@ -19,6 +19,7 @@
 #include "ItemDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "ShaderCompiler.h"
 #include "TextureResource.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -54,7 +55,17 @@ namespace CreatorRenderTest
 			{ TEXT("height_1"), { { "height", 1.f } } },
 			{ TEXT("weight_1_chest_1"), { { "weight", 1.f }, { "chest", 1.f } } },
 			{ TEXT("weight_0_chest_1"), { { "weight", 0.f }, { "chest", 1.f } } },
-			{ TEXT("all_max"), { { "weight", 1.f }, { "chest", 1.f }, { "height", 1.f } } },
+			{ TEXT("chest_0.75"), { { "chest", 0.75f } } },
+			{ TEXT("muscle_0"), { { "muscle", 0.f } } },
+			{ TEXT("muscle_1"), { { "muscle", 1.f } } },
+			{ TEXT("hips_0"), { { "hips", 0.f } } },
+			{ TEXT("hips_1"), { { "hips", 1.f } } },
+			// Worst combinations of the Blender clearance check (transfer_body_morphs.py): the most clipping of the top came from these.
+			{ TEXT("chest_1_muscle_1_weight_0"), { { "chest", 1.f }, { "muscle", 1.f }, { "weight", 0.f } } },
+			{ TEXT("chest_1_hips_1_weight_1"), { { "chest", 1.f }, { "hips", 1.f }, { "weight", 1.f } } },
+			{ TEXT("chest_0.75_muscle_1_hips_1"), { { "chest", 0.75f }, { "muscle", 1.f }, { "hips", 1.f } } },
+			{ TEXT("all_min"), { { "weight", 0.f }, { "chest", 0.f }, { "height", 0.f }, { "muscle", 0.f }, { "hips", 0.f } } },
+			{ TEXT("all_max"), { { "weight", 1.f }, { "chest", 1.f }, { "height", 1.f }, { "muscle", 1.f }, { "hips", 1.f } } },
 		};
 	}
 
@@ -72,8 +83,69 @@ namespace CreatorRenderTest
 		{ TEXT("side"), 90.f, 0.52f, 1.2f },
 		{ TEXT("torso34"), 35.f, 0.70f, 0.42f },
 		{ TEXT("head_back"), 150.f, 0.93f, 0.25f },
+		{ TEXT("torso_back"), 180.f, 0.70f, 0.42f },
 		{ TEXT("armpit_side"), 75.f, 0.74f, 0.22f },
 	};
+}
+
+namespace CreatorRenderTest
+{
+	enum class EPixel : uint8 { Other, Skin, Top };
+
+	/** Skin is rendered magenta (R and B over G), the top green (G over R and B); toon shading changes brightness, not hue. */
+	EPixel Classify(const FColor& C)
+	{
+		if (C.R > 60 && C.B > 60 && C.R > C.G * 2 && C.B > C.G * 2) { return EPixel::Skin; }
+		if (C.G > 60 && C.G > C.R * 2 && C.G > C.B * 2) { return EPixel::Top; }
+		return EPixel::Other;
+	}
+
+	/**
+	 * Skin pixels with top pixels on all four sides within Reach pixels (dark outline pixels in between are skipped):
+	 * skin showing through the top (a clipping hole). Skin at the neckline, armholes or waist has no top on at least one side.
+	 */
+	int32 CountSkinThroughTop(const FString& File, int32 Reach, FIntPoint* FirstHole = nullptr)
+	{
+		FImage Image;
+		if (!FImageUtils::LoadImage(*File, Image))
+		{
+			return -1;
+		}
+		FImage Bgra;
+		Image.CopyTo(Bgra, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		const int32 W = Bgra.SizeX, H = Bgra.SizeY;
+		const FColor* Pixels = reinterpret_cast<const FColor*>(Bgra.RawData.GetData());
+		TArray<EPixel> Classes;
+		Classes.SetNumUninitialized(W * H);
+		for (int32 I = 0; I < W * H; ++I)
+		{
+			Classes[I] = Classify(Pixels[I]);
+		}
+		auto Hits = [&](int32 X, int32 Y, int32 Dx, int32 Dy)
+		{
+			for (int32 Step = 1; Step <= Reach; ++Step)
+			{
+				const int32 Px = X + Dx * Step, Py = Y + Dy * Step;
+				if (Px < 0 || Py < 0 || Px >= W || Py >= H) { return false; }
+				const EPixel Class = Classes[Py * W + Px];
+				if (Class == EPixel::Top) { return true; }
+				if (Class == EPixel::Skin) { return false; } // the skin patch goes on; its edge is checked from its other pixels
+			}
+			return false;
+		};
+		int32 Count = 0;
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				if (Classes[Y * W + X] == EPixel::Skin && Hits(X, Y, -1, 0) && Hits(X, Y, 1, 0) && Hits(X, Y, 0, -1) && Hits(X, Y, 0, 1))
+				{
+					if (Count++ == 0 && FirstHole) { *FirstHole = FIntPoint(X, Y); }
+				}
+			}
+		}
+		return Count;
+	}
 }
 
 BEGIN_DEFINE_SPEC(FCreatorRenderSpec, "AttiresDesire.Render.Creator",
@@ -90,6 +162,8 @@ BEGIN_DEFINE_SPEC(FCreatorRenderSpec, "AttiresDesire.Render.Creator",
 	bool Shoot(const FString& Name, const CreatorRenderTest::FView& View);
 	/** Renders every pose from every view as <Prefix>_<pose>_<view>.png over several frames; OnDone gets the number saved. */
 	void RenderPoses(const FString& Prefix, TFunction<void(int32)> OnDone);
+	/** Colored holes check: every pose from the front / 3-4 / side / back views, skin counted through the top. OnDone gets the total and the worst pose. */
+	void CheckSkinThroughTop(TFunction<void(int32 Total, const FString& Worst)> OnDone);
 END_DEFINE_SPEC(FCreatorRenderSpec)
 
 void FCreatorRenderSpec::Setup()
@@ -243,12 +317,77 @@ void FCreatorRenderSpec::RenderPoses(const FString& Prefix, TFunction<void(int32
 	}));
 }
 
+void FCreatorRenderSpec::CheckSkinThroughTop(TFunction<void(int32, const FString&)> OnDone)
+{
+	struct FState
+	{
+		int32 Pose = 0;
+		int32 Step = 0;
+		int32 Total = 0;
+		int32 WorstCount = 0;
+		FString Worst;
+	};
+	TSharedRef<FState> State = MakeShared<FState>();
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, OnDone, State](float)
+	{
+		const TArray<CreatorRenderTest::FPose> Poses = CreatorRenderTest::Poses();
+		if (!Character || State->Pose >= Poses.Num())
+		{
+			OnDone(State->Total, State->Worst);
+			return false;
+		}
+		const CreatorRenderTest::FPose& Pose = Poses[State->Pose];
+		if (State->Step == 0)
+		{
+			Character->ResetBodySliders();
+			for (const TPair<FName, float>& Value : Pose.Values)
+			{
+				Character->SetBodySlider(Value.Key, Value.Value);
+			}
+			TArray<USkeletalMeshComponent*> Meshes;
+			Character->GetComponents(Meshes);
+			for (USkeletalMeshComponent* Mesh : Meshes)
+			{
+				Mesh->SetForcedLOD(1); // LOD0
+			}
+		}
+		TickWorld(1);
+		if (++State->Step < 3)
+		{
+			return true;
+		}
+		const TCHAR* ViewNames[] = { TEXT("front"), TEXT("torso34"), TEXT("side"), TEXT("torso_back") };
+		for (const CreatorRenderTest::FView& View : CreatorRenderTest::Views)
+		{
+			bool bChecked = false;
+			for (const TCHAR* Name : ViewNames) { bChecked |= FCString::Strcmp(Name, View.Name) == 0; }
+			if (!bChecked) { continue; }
+			const FString Name = FString::Printf(TEXT("holes_%s_%s"), Pose.Name, View.Name);
+			if (Shoot(Name, View))
+			{
+				FIntPoint First(-1, -1);
+				const int32 Count = CreatorRenderTest::CountSkinThroughTop(FPaths::Combine(OutDir, Name + TEXT(".png")), 8, &First);
+				if (Count < 0) { AddError(FString::Printf(TEXT("could not read %s"), *Name)); }
+				else if (Count > 0)
+				{
+					AddInfo(FString::Printf(TEXT("%s: %d skin pixels through the top (first at %d,%d)"), *Name, Count, First.X, First.Y));
+					State->Total += Count;
+					if (Count > State->WorstCount) { State->WorstCount = Count; State->Worst = Name; }
+				}
+			}
+		}
+		State->Step = 0;
+		++State->Pose;
+		return true;
+	}));
+}
+
 void FCreatorRenderSpec::Define()
 {
 	BeforeEach([this]() { Setup(); });
 	AfterEach([this]() { TearDown(); });
 
-	LatentIt("renders the outfit at the slider extremes (clipping check, FR-030)", FTimespan::FromSeconds(180), [this](const FDoneDelegate& Done)
+	LatentIt("renders the outfit at the slider extremes (clipping check, FR-030)", FTimespan::FromSeconds(900), [this](const FDoneDelegate& Done)
 	{
 		if (!Character) { Done.Execute(); return; }
 		WhenIdle(FDoneDelegate::CreateLambda([this, Done]()
@@ -266,18 +405,111 @@ void FCreatorRenderSpec::Define()
 				RenderPoses(TEXT("mutable"), [this, Done, PerBackend](int32 MutableSaved)
 				{
 					TestEqual(TEXT("Mutable images saved"), MutableSaved, PerBackend);
-					// Same outfit with the leader-pose fallback (D18 comparison: no body hiding).
-					Character->SetAssemblyBackend(ECharacterAssemblyBackend::LeaderPose);
-					WhenIdle(FDoneDelegate::CreateLambda([this, Done, PerBackend]()
+					// Second hairstyle with Mutable (M1: both hairstyles at every slider extreme and combination).
+					Character->SetItem(EItemSlot::Hair, TEXT("hair_ponytail_01"), FOnItemSwapped::CreateLambda([this, Done, PerBackend](const FItemSwapResult& HairResult)
 					{
-						RenderPoses(TEXT("leaderpose"), [this, Done, PerBackend](int32 FallbackSaved)
+						TestTrue(TEXT("Ponytail on"), HairResult.bSuccess);
+						RenderPoses(TEXT("mutable_ponytail"), [this, Done, PerBackend](int32 PonytailSaved)
 						{
-							TestEqual(TEXT("Leader-pose images saved"), FallbackSaved, PerBackend);
-							AddInfo(FString::Printf(TEXT("clipping check images in %s"), *FPaths::ConvertRelativePathToFull(OutDir)));
-							Done.Execute();
+							TestEqual(TEXT("Ponytail images saved"), PonytailSaved, PerBackend);
+							// Same outfit with the leader-pose fallback (D18 comparison: no body hiding).
+							Character->SetAssemblyBackend(ECharacterAssemblyBackend::LeaderPose);
+							WhenIdle(FDoneDelegate::CreateLambda([this, Done, PerBackend]()
+							{
+								RenderPoses(TEXT("leaderpose_ponytail"), [this, Done, PerBackend](int32 FallbackSaved)
+								{
+									TestEqual(TEXT("Leader-pose images saved"), FallbackSaved, PerBackend);
+									AddInfo(FString::Printf(TEXT("clipping check images in %s"), *FPaths::ConvertRelativePathToFull(OutDir)));
+									Done.Execute();
+								});
+							}));
 						});
 					}));
 				});
+			}));
+		}));
+	});
+
+	LatentIt("shows no skin through the top at the slider extremes and worst combinations (colored hole check, FR-030)", FTimespan::FromSeconds(600), [this](const FDoneDelegate& Done)
+	{
+		if (!Character) { Done.Execute(); return; }
+		WhenIdle(FDoneDelegate::CreateLambda([this, Done]()
+		{
+			FCharacterData Data = Character->ReadCharacterData();
+			Data.Hair.Style = TEXT("hair_short_01");
+			Data.Outfit.Top.Id = TEXT("top_tank_01");
+			Data.Skin.Tone = TEXT("#FF00FF");
+			Data.Outfit.Top.Colors = { TEXT("#00FF00"), TEXT("#00FF00") };
+			Character->ApplyCharacterData(Data, FOnCharacterApplied::CreateLambda([this, Done](const FCharacterApplyResult&)
+			{
+				// Material parameters reach the render thread over a few frames; new shader permutations must be compiled first.
+				TickWorld(5);
+				if (GShaderCompilingManager) { GShaderCompilingManager->FinishAllCompilation(); }
+				TickWorld(2);
+				CheckSkinThroughTop([this, Done](int32 Total, const FString& Worst)
+				{
+					AddInfo(FString::Printf(TEXT("skin pixels through the top over all poses and views: %d (worst: %s); images in %s"), Total, *Worst, *FPaths::ConvertRelativePathToFull(OutDir)));
+					TestEqual(*FString::Printf(TEXT("skin pixels through the top (worst image %s)"), *Worst), Total, 0);
+					Done.Execute();
+				});
+			}));
+		}));
+	});
+
+	LatentIt("renders chest slider 0.75 with a single stage and with two stages (before / after images, spec §5.2)", FTimespan::FromSeconds(300), [this](const FDoneDelegate& Done)
+	{
+		if (!Character) { Done.Execute(); return; }
+		WhenIdle(FDoneDelegate::CreateLambda([this, Done]()
+		{
+			FCharacterData Data = Character->ReadCharacterData();
+			Data.Hair.Style = TEXT("hair_short_01");
+			Data.Outfit.Top.Id = TEXT("top_tank_01");
+			Character->ApplyCharacterData(Data, FOnCharacterApplied::CreateLambda([this, Done](const FCharacterApplyResult&)
+			{
+				struct FState { int32 Variant = 0; int32 Step = 0; int32 Saved = 0; };
+				TSharedRef<FState> State = MakeShared<FState>();
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, State](float)
+				{
+					if (State->Variant >= 2)
+					{
+						TestEqual(TEXT("images saved"), State->Saved, 2 * 3);
+						Done.Execute();
+						return false;
+					}
+					USkeletalMeshComponent* Body = Character->GetBodyMesh();
+					if (State->Step == 0)
+					{
+						Character->ResetBodySliders();
+						TArray<USkeletalMeshComponent*> Meshes;
+						Character->GetComponents(Meshes);
+						for (USkeletalMeshComponent* Mesh : Meshes) { Mesh->SetForcedLOD(1); }
+						if (State->Variant == 0)
+						{
+							// Before (M0 mapping): the single max morph at weight 2 * 0.75 - 1 = 0.5.
+							Body->SetMorphTarget(TEXT("chest_max"), 0.5f);
+						}
+						else
+						{
+							Character->SetBodySlider(TEXT("chest"), 0.75f); // after: the half-way morph at 1
+						}
+					}
+					TickWorld(1);
+					if (++State->Step < 3) { return true; }
+					const TCHAR* Names[] = { TEXT("front"), TEXT("torso34"), TEXT("side") };
+					for (const CreatorRenderTest::FView& View : CreatorRenderTest::Views)
+					{
+						for (const TCHAR* Name : Names)
+						{
+							if (FCString::Strcmp(Name, View.Name) == 0)
+							{
+								State->Saved += Shoot(FString::Printf(TEXT("chest075_%s_%s"), State->Variant == 0 ? TEXT("single_stage") : TEXT("two_stage"), View.Name), View) ? 1 : 0;
+							}
+						}
+					}
+					State->Step = 0;
+					++State->Variant;
+					return true;
+				}));
 			}));
 		}));
 	});

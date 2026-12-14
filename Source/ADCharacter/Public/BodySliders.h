@@ -55,13 +55,45 @@ struct ADCHARACTER_API FBodySliderRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::BoneScale", ClampMin = "0.1"))
 	float MaxScale = 1.f;
 
+	/**
+	 * MorphTargets, optional (two-stage morph, spec §5.2): morph with the shape at slider value 0.25 (min side) /
+	 * 0.75 (max side), as a delta from the neutral body like MinMorph / MaxMorph. NAME_None = single stage.
+	 * Where a morph rotates the surface strongly (the breast underside) the GPU's linear normal blend is far
+	 * off half way; the half-way stage halves the rotation each blend has to cover.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::MorphTargets"))
+	FName MinHalfMorph;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (EditCondition = "Driver == EBodySliderDriver::MorphTargets"))
+	FName MaxHalfMorph;
+
 	/** Neutral value (0.5 = base body). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Body", meta = (ClampMin = "0", ClampMax = "1"))
 	float DefaultValue = 0.5f;
 };
 
+/** Weights of all morphs of one MorphTargets slider (BodySliders::StagedWeights). A morph the row doesn't have gets 0. */
+struct FStagedMorphWeights
+{
+	float Min = 0.f;
+	float MinHalf = 0.f;
+	float Max = 0.f;
+	float MaxHalf = 0.f;
+};
+
 namespace BodySliders
 {
+	/**
+	 * Weights for slider value V (clamped) of a row with optional half-way morphs. Without a half-way morph on a side
+	 * this equals MorphWeights. With one (u = distance from neutral in [0,1] on that side): the half morph rises to 1
+	 * at u = 0.5 (weight 2u) and falls to 0 at u = 1 (2 - 2u) while the full morph rises from 0 at u = 0.5 to 1 at
+	 * u = 1 (2u - 1), so the shape is the piecewise-linear interpolation neutral -> half -> full.
+	 */
+	ADCHARACTER_API FStagedMorphWeights StagedWeights(float V, bool bMinHalf, bool bMaxHalf);
+
+	/** StagedWeights for the morphs the row names (MinHalfMorph / MaxHalfMorph set). */
+	ADCHARACTER_API FStagedMorphWeights StagedWeights(const FBodySliderRow& Row, float V);
+
 	/** Morph weights for slider value V (clamped to [0, 1]): X = min morph max(0, 1 - 2V), Y = max morph max(0, 2V - 1). */
 	ADCHARACTER_API FVector2f MorphWeights(float V);
 

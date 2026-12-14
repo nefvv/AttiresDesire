@@ -362,6 +362,58 @@ namespace ItemRules
 		return FFileHelper::SaveStringToFile(Text, *LedgerPath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	}
 
+	TArray<FName> MissingBodyMorphs(const TMap<FName, TArray<FVector3f>>& BodyMovedPoints, const TArray<FVector3f>& ItemPoints, const TSet<FName>& ItemMorphs, float ReachCm)
+	{
+		TArray<FName> Missing;
+		if (ItemPoints.IsEmpty() || ReachCm <= 0.f)
+		{
+			return Missing;
+		}
+		// Spatial hash of the item's vertices (cell = reach), so a morph is checked against the 27 cells around each moved body vertex.
+		auto Cell = [ReachCm](const FVector3f& P) { return FIntVector(FMath::FloorToInt(P.X / ReachCm), FMath::FloorToInt(P.Y / ReachCm), FMath::FloorToInt(P.Z / ReachCm)); };
+		TMap<FIntVector, TArray<int32>> Grid;
+		for (int32 Index = 0; Index < ItemPoints.Num(); ++Index)
+		{
+			Grid.FindOrAdd(Cell(ItemPoints[Index])).Add(Index);
+		}
+		for (const TPair<FName, TArray<FVector3f>>& Morph : BodyMovedPoints)
+		{
+			if (ItemMorphs.Contains(Morph.Key))
+			{
+				continue;
+			}
+			bool bReaches = false;
+			for (const FVector3f& Moved : Morph.Value)
+			{
+				const FIntVector Center = Cell(Moved);
+				for (int32 X = -1; X <= 1 && !bReaches; ++X)
+				{
+					for (int32 Y = -1; Y <= 1 && !bReaches; ++Y)
+					{
+						for (int32 Z = -1; Z <= 1 && !bReaches; ++Z)
+						{
+							const TArray<int32>* Items = Grid.Find(Center + FIntVector(X, Y, Z));
+							for (int32 I = 0; Items && I < Items->Num() && !bReaches; ++I)
+							{
+								bReaches = FVector3f::Dist(ItemPoints[(*Items)[I]], Moved) <= ReachCm;
+							}
+						}
+					}
+				}
+				if (bReaches)
+				{
+					break;
+				}
+			}
+			if (bReaches)
+			{
+				Missing.Add(Morph.Key);
+			}
+		}
+		Missing.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+		return Missing;
+	}
+
 	FString BaseStem(FName Base)
 	{
 		TArray<FString> Parts;

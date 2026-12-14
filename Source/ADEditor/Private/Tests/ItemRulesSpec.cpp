@@ -251,6 +251,42 @@ void FItemRulesSpec::Define()
 			}
 		});
 	});
+
+	Describe("MissingBodyMorphs (D17, D36: items carry the body slider morphs)", [this]()
+	{
+		const FName Chest(TEXT("chest_max")), Hips(TEXT("hips_max")), Weight(TEXT("weight_max"));
+		TMap<FName, TArray<FVector3f>> Body;
+		Body.Add(Chest, { FVector3f(0, 0, 120), FVector3f(5, 0, 121) });
+		Body.Add(Hips, { FVector3f(0, 0, 85) });
+		Body.Add(Weight, { FVector3f(0, 0, 120), FVector3f(0, 0, 85), FVector3f(0, 0, 150) });
+		const TArray<FVector3f> Top = { FVector3f(0, 0, 119.5f), FVector3f(0, 0, 100) };
+		const TArray<FVector3f> Hair = { FVector3f(0, 0, 150.8f) };
+
+		It("requires every morph that moves the body next to the item", [this, Body, Top]()
+		{
+			TestEqual(TEXT("a top with no morphs lacks chest and weight (hips are 15 cm below its lowest vertex)"),
+				ItemRules::MissingBodyMorphs(Body, Top, {}), TArray<FName>({ FName(TEXT("chest_max")), FName(TEXT("weight_max")) }));
+		});
+		It("is satisfied by an item that carries them", [this, Body, Top]()
+		{
+			TestEqual(TEXT("nothing missing"), ItemRules::MissingBodyMorphs(Body, Top, { FName(TEXT("chest_max")), FName(TEXT("weight_max")) }).Num(), 0);
+		});
+		It("exempts the morphs that don't reach the item (computed, not listed): no chest or hips on hair", [this, Body, Hair]()
+		{
+			TestEqual(TEXT("hair needs only the weight morph (it moves the head)"), ItemRules::MissingBodyMorphs(Body, Hair, {}), TArray<FName>({ FName(TEXT("weight_max")) }));
+		});
+		It("uses the reach distance", [this, Body]()
+		{
+			const TArray<FVector3f> Near = { FVector3f(0, 0, 121.4f) };
+			const TArray<FVector3f> Far = { FVector3f(0, 0, 122.0f) };
+			TestEqual(TEXT("1.4 cm from a moved vertex is reached"), ItemRules::MissingBodyMorphs(Body, Near, { FName(TEXT("weight_max")) }), TArray<FName>({ FName(TEXT("chest_max")) }));
+			TestEqual(TEXT("2 cm from a moved vertex is not"), ItemRules::MissingBodyMorphs(Body, Far, { FName(TEXT("weight_max")) }).Num(), 0);
+		});
+		It("an item without vertices requires nothing", [this, Body]()
+		{
+			TestEqual(TEXT("empty"), ItemRules::MissingBodyMorphs(Body, {}, {}).Num(), 0);
+		});
+	});
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

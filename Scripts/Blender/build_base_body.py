@@ -12,9 +12,13 @@ Output (all overwritten, so the script is idempotent):
     body_a.blend        Blender source
     body_a.build.json   macros, versions, slider extremes, bone scales and stats of this build
 
-Shape keys (spec §5.2): <slider>_min / <slider>_max for weight and chest. Each key is the mesh at
-that MakeHuman macro extreme with all other macros neutral. Slider v in [0, 1] drives _min with
-max(0, 1 - 2v) and _max with max(0, 2v - 1).
+Shape keys (spec §5.2): <slider>_min / <slider>_max for weight, chest, muscle and hips. Each key is
+the mesh at that MakeHuman extreme (a macro value or a measure target pair) with everything else
+neutral. Slider v in [0, 1] drives _min with max(0, 1 - 2v) and _max with max(0, 2v - 1).
+
+Two-stage morphs (spec §5.2): a slider listed in HALF_STAGES also gets a half-way key
+(<slider>_<end>_half = the mesh at the macro value half-way between neutral and the extreme), so
+the in-between values interpolate over half the rotation (the chest normals, M0 known issue).
 
 Height is a bone-scale slider (D31), not a shape key: the script measures the body at the height
 macro extremes and records height_m and the uniform root scale for each end in body_a.build.json
@@ -51,9 +55,23 @@ NEUTRAL_MACROS = {
 }
 
 # Morph sliders: id -> (MakeHuman macro, macro value baked into _min, value baked into _max).
-SLIDERS = {
+# A string instead of a macro is a pair of MakeHuman modifier targets ("<decr>", "<incr>") loaded at weight 1.
+MACRO_SLIDERS = {
     "weight": ("weight", 0.0, 1.0),
     "chest": ("cupsize", 0.0, 1.0),
+    "muscle": ("muscle", 0.0, 1.0),
+}
+# Target sliders (Claude's choice for the two M1 sliders beyond weight/chest/height, D36): hips = the
+# MakeHuman hip circumference measure targets (hips narrower / wider; the waist-to-hip proportion
+# is what changes the silhouette of an anime fashion character most).
+TARGET_SLIDERS = {
+    "hips": ("measure-hips-circ-decr", "measure-hips-circ-incr"),
+}
+SLIDERS = list(MACRO_SLIDERS) + list(TARGET_SLIDERS)
+
+# Half-way keys (two-stage morphs): (slider, end) -> macro value of the half-way shape.
+HALF_STAGES = {
+    ("chest", "max"): 0.75,
 }
 
 # Bone-scale sliders (D31): id -> (macro, value at slider 0, value at slider 1). Only the body
@@ -233,9 +251,8 @@ def render_previews(obj, rig, out_dir):
     shots = [("front", (0, -5, 0.85), (math.radians(90), 0, 0), None),
              ("back", (0, 5, 0.85), (math.radians(90), 0, math.radians(180)), None),
              ("side", (5, 0, 0.85), (math.radians(90), 0, math.radians(90)), None)]
-    for slider in SLIDERS:
-        for end in ("min", "max"):
-            shots.append((f"{slider}_{end}", (0, -5, 0.85), (math.radians(90), 0, 0), f"{slider}_{end}"))
+    for key in [k.name for k in keys[1:]]:
+        shots.append((key, (0, -5, 0.85), (math.radians(90), 0, 0), key))
     for name, loc, rot, key in shots:
         for kb in keys[1:]:
             kb.value = 1.0 if kb.name == key else 0.0
@@ -268,11 +285,20 @@ def main():
 
     neutral = mix_coords(body)
     extremes = {}
-    for slider, (macro, low, high) in SLIDERS.items():
+    for slider, (macro, low, high) in MACRO_SLIDERS.items():
         for end, value in (("min", low), ("max", high)):
             set_macros(body, {macro: value})
             extremes[f"{slider}_{end}"] = mix_coords(body)
+        for (half_slider, end), value in HALF_STAGES.items():
+            if half_slider == slider:
+                set_macros(body, {macro: value})
+                extremes[f"{slider}_{end}_half"] = mix_coords(body)
         set_macros(body, {macro: NEUTRAL_MACROS[macro]})
+    for slider, (decr, incr) in TARGET_SLIDERS.items():
+        for end, target in (("min", decr), ("max", incr)):
+            key = target_service.load_target(body, target_service.target_full_path(target), weight=1.0, name="__target")
+            extremes[f"{slider}_{end}"] = mix_coords(body)
+            body.shape_key_remove(key)
     log("captured slider extremes: " + ", ".join(extremes))
 
     def body_height(coords):
@@ -376,7 +402,11 @@ def main():
         "blender_version": bpy.app.version_string,
         "mpfb_version": ".".join(str(x) for x in addon_utils.module_bl_info(importlib.import_module(MPFB)).get("version", ())) or "see blender_manifest.toml",
         "neutral_macros": NEUTRAL_MACROS,
-        "sliders": {s: {"macro": m, "macro_at_min": lo, "macro_at_max": hi} for s, (m, lo, hi) in SLIDERS.items()},
+        "sliders": {
+            **{s: {"macro": m, "macro_at_min": lo, "macro_at_max": hi} for s, (m, lo, hi) in MACRO_SLIDERS.items()},
+            **{s: {"targets": {"min": d, "max": i}} for s, (d, i) in TARGET_SLIDERS.items()},
+        },
+        "half_stages": {f"{s}_{e}": {"macro_value": v, "morph": f"{s}_{e}_half"} for (s, e), v in HALF_STAGES.items()},
         "bone_scale_sliders": bone_scales,
         "rig": RIG,
         "underwear_landmarks_m": {"crotch_z": round(crotch_z, 4), "pelvis_z": round(pelvis_z, 4), "bust_z": round(bust_z, 4)},

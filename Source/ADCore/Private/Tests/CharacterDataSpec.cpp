@@ -105,6 +105,26 @@ void FADCharacterDataSpec::Define()
 			}
 		});
 
+		It("round-trips the five M1 body sliders (height, weight, chest, muscle, hips) with exact values", [this]()
+		{
+			FCharacterData A = MakeValid();
+			const TMap<FString, float> Values = { { TEXT("height"), 0.f }, { TEXT("weight"), 0.25f }, { TEXT("chest"), 0.75f }, { TEXT("muscle"), 1.f }, { TEXT("hips"), 0.125f } };
+			A.Body.Empty();
+			for (const TPair<FString, float>& Pair : Values)
+			{
+				A.Body.Add(Pair.Key, Pair.Value);
+			}
+			FCharacterData B;
+			TArray<FCharacterDataError> Errors;
+			TestTrue(*ErrorText(Errors), FCharacterDataJson::Load(FCharacterDataJson::ToJsonString(A), B, Errors));
+			TestEqual(TEXT("five sliders"), B.Body.Num(), 5);
+			for (const TPair<FString, float>& Pair : Values)
+			{
+				TestEqual(*FString::Printf(TEXT("body.%s"), *Pair.Key), B.Body.FindRef(Pair.Key), Pair.Value);
+			}
+			TestEqual(TEXT("canonical string is stable"), FCharacterDataJson::ToJsonString(B), FCharacterDataJson::ToJsonString(A));
+		});
+
 		It("writes null for empty slots and sorts slider keys", [this]()
 		{
 			FCharacterData A = MakeValid();

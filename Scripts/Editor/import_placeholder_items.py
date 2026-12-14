@@ -1,20 +1,18 @@
-"""Imports the M0 placeholder items and body hide regions (spec §5.2, §5.4, §10.2; FR-025, FR-026, FR-133).
+"""Imports the body hide regions of the placeholder items (spec §5.2, §10.2; FR-030).
 
-Idempotent: re-running reimports the FBX files over the existing assets, regenerates LOD1, rewrites
-the material instances, item definitions and license metadata, then saves.
+Since M1 the items themselves come in through the manifest pipeline (Scripts/Editor/import_item.py, which runs the
+Blender morph transfer step first); this script only imports the hide regions that build_placeholder_items.py writes.
 
-Source: ArtSource/Placeholders/ (built by Scripts/Blender/build_placeholder_items.py from body_a).
-Run after Scripts/Editor/import_base_body.py; then run Scripts/Editor/build_character_object.py.
+Idempotent: re-running reimports the region FBX files over the existing assets and rewrites the license metadata.
+
+Source: ArtSource/Placeholders/body_a_regions (built by Scripts/Blender/build_placeholder_items.py from body_a).
+Run after Scripts/Editor/import_base_body.py; then import_item.py for the items and build_character_object.py.
 
 Run in the editor (Python console, MCP) or headless:
     UnrealEditor-Cmd.exe AttiresDesire.uproject -run=pythonscript -script="Scripts/Editor/import_placeholder_items.py"
 
-Creates, per item, under /Game/AttiresDesire/Items/<Slot>/<ItemId>/:
-    SK_<Name>        skinned to SK_BodyA_Skeleton, morph targets weight/chest _min/_max, LOD0 + LOD1 (50 %)
-    MI_<Name>        instance of M_Placeholder (usage flags for Mutable meshes), until the toon materials (D16)
-    DA_<ItemId>      UItemDefinition (slot, mesh, HidesBodyRegions, license record)
-and the hide regions under /Game/AttiresDesire/Characters/Base/BodyA/Regions/SK_BodyA_Hide_<region>.
-License records (FR-133): package metadata AD.License.* on meshes, UItemDefinition.License on items.
+Creates the hide regions under /Game/AttiresDesire/Characters/Base/BodyA/Regions/SK_BodyA_Hide_<region>.
+License records (FR-133): package metadata AD.License.* on the meshes.
 """
 
 import json
@@ -33,12 +31,6 @@ SKELETON_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/SK_BodyA_Skeleton"
 REGIONS_DEST = "/Game/AttiresDesire/Characters/Base/BodyA/Regions"
 SKIN_MI_PATH = "/Game/AttiresDesire/Characters/Base/BodyA/Materials/MI_BodyA_Skin"
 ITEMS_ROOT = "/Game/AttiresDesire/Items"
-# An item must carry every body slider morph that moves it (spec §5.2 approach 2). Unreal drops
-# morph targets that move no vertex, so morphs whose Blender delta is below this are not required.
-MORPH_REQUIRED_DELTA_CM = 0.01
-
-LOD1_TRIANGLES = 0.5   # spec §7.3
-LOD1_SCREEN_SIZE = 0.3  # same as SK_BodyA
 
 # ItemId -> slot, folder, placeholder color (sRGB) of the single color region.
 ITEMS = {
@@ -113,11 +105,6 @@ def delete_interchange_leftovers(dest, keep):
             log(f"deleted unused {path}")
 
 
-def ensure_material_instance(dest, name, color):
-    # Parent M_Placeholder carries the usage flags Mutable-generated meshes need (skeletal mesh, morph targets).
-    linear = unreal.MathLibrary.conv_color_to_linear_color(unreal.Color(r=color[0], g=color[1], b=color[2], a=255))
-    return placeholder_material.ensure_instance(dest, name, linear)
-
 
 def assign_single_material(mesh, mi):
     materials = list(mesh.get_editor_property("materials"))
@@ -127,70 +114,13 @@ def assign_single_material(mesh, mi):
     mesh.set_editor_property("materials", materials)
 
 
-def check_morphs(mesh, rec):
-    names = {str(n) for n in mesh.get_all_morph_target_names()}
-    required = {k for k, d in rec["shape_key_max_delta_cm"].items() if d >= MORPH_REQUIRED_DELTA_CM}
-    missing = sorted(required - names)
-    if missing:
-        raise RuntimeError(f"{mesh.get_name()} lacks the body slider morphs {missing} (spec §5.2 approach 2)")
-    return sorted(names)
-
 
 def write_license_tags(asset):
     for key, value in LICENSE_TAGS.items():
         unreal.EditorAssetLibrary.set_metadata_tag(asset, key, value)
 
 
-def license_record():
-    lic = unreal.AssetLicense()
-    lic.set_editor_property("source", unreal.AssetSource.MAKE_HUMAN)
-    lic.set_editor_property("author", AUTHOR)
-    lic.set_editor_property("spdx", LICENSE_TAGS["AD.License.Spdx"])
-    lic.set_editor_property("origin_url", LICENSE_TAGS["AD.License.OriginUrl"])
-    lic.set_editor_property("terms_ref", LICENSE_TAGS["AD.License.TermsRef"])
-    return lic
 
-
-def ensure_item_definition(dest, item_id, spec, record, mesh):
-    name = f"DA_{item_id}"
-    path = f"{dest}/{name}"
-    item = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else None
-    if item is None:
-        factory = unreal.DataAssetFactory()
-        factory.set_editor_property("data_asset_class", unreal.ItemDefinition)
-        item = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, dest, unreal.ItemDefinition, factory)
-    region = unreal.ColorRegion()
-    region.set_editor_property("name", "main")
-    region.set_editor_property("default_color", unreal.Color(r=spec["color"][0], g=spec["color"][1], b=spec["color"][2], a=255))
-    item.set_editor_property("item_id", item_id)
-    item.set_editor_property("slot", spec["slot"])
-    item.set_editor_property("compatible_bases", ["body_a"])
-    item.set_editor_property("mesh", mesh)
-    item.set_editor_property("color_regions", [region])
-    item.set_editor_property("hides_body_regions", record.get("hides_body_regions", []))
-    item.set_editor_property("tags", ["placeholder"])
-    item.set_editor_property("license", license_record())
-    save(item)
-    return item
-
-
-def import_items(skeleton, record):
-    for item_id, spec in ITEMS.items():
-        rec = record["items"][item_id]
-        dest = f"{ITEMS_ROOT}/{spec['folder']}/{item_id}"
-        mesh_name = rec["mesh"]
-        mi_name = "MI_" + mesh_name[len("SK_"):]
-        mesh = import_skeletal(os.path.join(SOURCE, item_id, f"{mesh_name}.fbx"), dest, mesh_name, skeleton)
-        morphs = check_morphs(mesh, rec)
-        if not unreal.BodyAssetLibrary.generate_reduced_lod(mesh, 1, LOD1_TRIANGLES, LOD1_SCREEN_SIZE):
-            raise RuntimeError(f"could not generate LOD1 for {mesh_name}")
-        assign_single_material(mesh, ensure_material_instance(dest, mi_name, spec["color"]))
-        write_license_tags(mesh)
-        save(mesh)
-        ensure_item_definition(dest, item_id, spec, rec, mesh)
-        delete_interchange_leftovers(dest, {mesh_name, mi_name, f"DA_{item_id}"})
-        lods = unreal.get_editor_subsystem(unreal.SkeletalMeshEditorSubsystem).get_lod_count(mesh)
-        log(f"{item_id}: {mesh_name} ({rec['triangles']} triangles in Blender, {lods} LODs, morphs {morphs}), hides {rec.get('hides_body_regions', [])}")
 
 
 def import_regions(skeleton, record):
@@ -214,7 +144,6 @@ def main():
     if skeleton is None:
         raise RuntimeError(f"{SKELETON_PATH} missing: run Scripts/Editor/import_base_body.py first")
     import_regions(skeleton, record)
-    import_items(skeleton, record)
     log("done")
 
 
