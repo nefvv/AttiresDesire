@@ -26,7 +26,7 @@ namespace ADUIPalette
 	inline const FLinearColor ViewportButton(0.04f, 0.045f, 0.06f, 0.72f);
 }
 
-/** Button style of all creator buttons: rounded boxes in the palette, no assets. */
+/** CommonUI button style of all creator buttons. Transparent brushes: UADButton draws the look itself in the palette (D38, no assets). */
 UCLASS()
 class ADUI_API UADButtonStyle : public UCommonButtonStyle
 {
@@ -34,16 +34,6 @@ class ADUI_API UADButtonStyle : public UCommonButtonStyle
 
 public:
 	UADButtonStyle();
-};
-
-/** Same, but a darker translucent base for buttons laid over the 3D view. */
-UCLASS()
-class ADUI_API UADViewportButtonStyle : public UCommonButtonStyle
-{
-	GENERATED_BODY()
-
-public:
-	UADViewportButtonStyle();
 };
 
 /** A key binding of the creator screen's UI actions (CommonUI legacy input action row). */

@@ -7,35 +7,28 @@
 
 namespace
 {
-	FSlateBrush Box(const FLinearColor& Fill, const FLinearColor& Outline = FLinearColor::Transparent, float Width = 0.f)
+	/** The creator buttons draw their own background (UADButton::UpdateVisual); the CommonUI style only carries empty brushes. */
+	void FillStyle(UCommonButtonStyle& Style)
 	{
-		return FSlateRoundedBoxBrush(Fill, 6.f, Outline, Width);
-	}
-
-	void FillStyle(UCommonButtonStyle& Style, const FLinearColor& Base)
-	{
+		const FSlateBrush None = FSlateNoResource();
 		Style.bSingleMaterial = false;
-		Style.NormalBase = Box(Base);
-		Style.NormalHovered = Box(ADUIPalette::ButtonHover, ADUIPalette::Accent, 1.f);
-		Style.NormalPressed = Box(ADUIPalette::ButtonPressed, ADUIPalette::Accent, 1.f);
-		Style.SelectedBase = Box(ADUIPalette::ButtonSelected, ADUIPalette::Accent, 1.5f);
-		Style.SelectedHovered = Box(ADUIPalette::ButtonSelectedHover, ADUIPalette::Accent, 1.5f);
-		Style.SelectedPressed = Box(ADUIPalette::ButtonPressed, ADUIPalette::Accent, 1.5f);
-		Style.Disabled = Box(ADUIPalette::ButtonDisabled);
-		Style.ButtonPadding = FMargin(10.f, 5.f);
+		Style.NormalBase = None;
+		Style.NormalHovered = None;
+		Style.NormalPressed = None;
+		Style.SelectedBase = None;
+		Style.SelectedHovered = None;
+		Style.SelectedPressed = None;
+		Style.Disabled = None;
+		Style.ButtonPadding = FMargin(0.f);
 		Style.CustomPadding = FMargin(0.f);
-		Style.MinHeight = 30;
+		Style.MinWidth = 0;
+		Style.MinHeight = 0;
 	}
 }
 
 UADButtonStyle::UADButtonStyle()
 {
-	FillStyle(*this, ADUIPalette::Button);
-}
-
-UADViewportButtonStyle::UADViewportButtonStyle()
-{
-	FillStyle(*this, ADUIPalette::ViewportButton);
+	FillStyle(*this);
 }
 
 FADInputActionRow::FADInputActionRow(const FText& InDisplayName, const FKey& Keyboard, const FKey& Gamepad)

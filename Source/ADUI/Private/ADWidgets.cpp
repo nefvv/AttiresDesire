@@ -56,12 +56,16 @@ bool UADButton::Initialize()
 
 void UADButton::BuildTree()
 {
-	if (WidgetTree && !WidgetTree->RootWidget)
+	if (!WidgetTree || WidgetTree->RootWidget)
 	{
-		Label = MakeText(*WidgetTree, FText::GetEmpty());
-		WidgetTree->RootWidget = Label;
+		return;
 	}
-	UpdateTextColor();
+	Label = MakeText(*WidgetTree, FText::GetEmpty());
+	Frame = WidgetTree->ConstructWidget<UBorder>();
+	Frame->SetPadding(FMargin(12.f, 6.f));
+	Frame->SetContent(Label);
+	WidgetTree->RootWidget = Frame;
+	UpdateVisual();
 }
 
 void UADButton::SetLabel(const FText& InLabel)
@@ -77,23 +81,62 @@ FText UADButton::GetLabel() const
 	return Label ? Label->GetText() : FText::GetEmpty();
 }
 
-void UADButton::SetOverViewport(bool bOverViewport)
+void UADButton::SetOverViewport(bool bInOverViewport)
 {
-	SetStyle(bOverViewport ? TSubclassOf<UCommonButtonStyle>(UADViewportButtonStyle::StaticClass()) : TSubclassOf<UCommonButtonStyle>(UADButtonStyle::StaticClass()));
+	bOverViewport = bInOverViewport;
+	UpdateVisual();
 }
 
 void UADButton::SetIsEnabled(bool bInIsEnabled)
 {
 	Super::SetIsEnabled(bInIsEnabled);
-	UpdateTextColor();
+	UpdateVisual();
 }
 
-void UADButton::UpdateTextColor()
+void UADButton::NativeOnSelected(bool bBroadcast) { Super::NativeOnSelected(bBroadcast); UpdateVisual(); }
+void UADButton::NativeOnDeselected(bool bBroadcast) { Super::NativeOnDeselected(bBroadcast); UpdateVisual(); }
+void UADButton::NativeOnHovered() { Super::NativeOnHovered(); bHoveredState = true; UpdateVisual(); }
+void UADButton::NativeOnUnhovered() { Super::NativeOnUnhovered(); bHoveredState = false; bPressedState = false; UpdateVisual(); }
+void UADButton::NativeOnPressed() { Super::NativeOnPressed(); bPressedState = true; UpdateVisual(); }
+void UADButton::NativeOnReleased() { Super::NativeOnReleased(); bPressedState = false; UpdateVisual(); }
+
+void UADButton::UpdateVisual()
 {
-	if (Label)
+	if (!Frame || !Label)
 	{
-		Label->SetColorAndOpacity(FSlateColor(GetIsEnabled() ? ADUIPalette::Text : ADUIPalette::TextDim));
+		return;
 	}
+	const bool bEnabled = GetIsEnabled();
+	const bool bSelectedNow = GetSelected();
+	FLinearColor Fill = bOverViewport ? ADUIPalette::ViewportButton : ADUIPalette::Button;
+	FLinearColor Outline = bOverViewport ? ADUIPalette::PanelEdge : FLinearColor::Transparent;
+	float OutlineWidth = bOverViewport ? 1.f : 0.f;
+	if (!bEnabled)
+	{
+		Fill = ADUIPalette::ButtonDisabled;
+		Outline = FLinearColor::Transparent;
+		OutlineWidth = 0.f;
+	}
+	else if (bPressedState)
+	{
+		Fill = ADUIPalette::ButtonPressed;
+		Outline = ADUIPalette::Accent;
+		OutlineWidth = 1.f;
+	}
+	else if (bSelectedNow)
+	{
+		Fill = bHoveredState ? ADUIPalette::ButtonSelectedHover : ADUIPalette::ButtonSelected;
+		Outline = ADUIPalette::Accent;
+		OutlineWidth = 1.5f;
+	}
+	else if (bHoveredState)
+	{
+		Fill = ADUIPalette::ButtonHover;
+		Outline = ADUIPalette::Accent;
+		OutlineWidth = 1.f;
+	}
+	Frame->SetBrush(FSlateRoundedBoxBrush(Fill, 6.f, Outline, OutlineWidth));
+	Label->SetColorAndOpacity(FSlateColor(bEnabled ? ADUIPalette::Text : ADUIPalette::TextDim));
 }
 
 // --- UADPanelFrame ---

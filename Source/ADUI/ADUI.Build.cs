@@ -8,6 +8,6 @@ public class ADUI : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "UMG", "CommonUI", "CommonInput", "GameplayTags", "ADCore", "ADCharacter", "ADGame" });
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "ADBackend" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "RenderCore", "RHI", "ImageCore", "ADBackend" });
 	}
 }

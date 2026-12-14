@@ -13,7 +13,11 @@ class UTextBlock;
 class UVerticalBox;
 class UWrapBox;
 
-/** Creator button: CommonUI button with a text label and the C++ style (D38). Selectable when used as a tab. */
+/**
+ * Creator button: CommonUI button (focus, gamepad / keyboard activation, selection) with a text label. It draws its own
+ * rounded background from the ADUIPalette in every state, so the look needs no Blueprint style asset (D38); the CommonUI
+ * style class it uses only carries transparent brushes. Selectable when used as a tab.
+ */
 UCLASS()
 class ADUI_API UADButton : public UCommonButtonBase
 {
@@ -24,20 +28,31 @@ public:
 
 	void SetLabel(const FText& InLabel);
 	FText GetLabel() const;
-	/** Darker translucent base for buttons over the 3D view. */
+	/** Darker translucent base with an outline for buttons over the 3D view. */
 	void SetOverViewport(bool bOverViewport);
 
 	virtual void SetIsEnabled(bool bInIsEnabled) override;
 
 protected:
 	virtual bool Initialize() override;
-	void BuildTree();
+	virtual void NativeOnSelected(bool bBroadcast) override;
+	virtual void NativeOnDeselected(bool bBroadcast) override;
+	virtual void NativeOnHovered() override;
+	virtual void NativeOnUnhovered() override;
+	virtual void NativeOnPressed() override;
+	virtual void NativeOnReleased() override;
 
 private:
-	void UpdateTextColor();
+	void BuildTree();
+	void UpdateVisual();
 
 	UPROPERTY(Transient)
+	TObjectPtr<UBorder> Frame;
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> Label;
+	bool bOverViewport = false;
+	bool bHoveredState = false;
+	bool bPressedState = false;
 };
 
 /**
