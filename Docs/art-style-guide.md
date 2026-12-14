@@ -68,8 +68,10 @@ the camera orbits; check every new outline or ramp setting with a slow orbit.
   Hair/cloth physics chains (M3+) get their own bones under `head` / `spine_03`, named
   `<item>_<chain>_<nn>`.
 - **Morph targets:** every item carries the body slider morphs that move it, with the **same names**
-  as the body: `weight_min`, `weight_max`, `chest_min`, `chest_max` (spec §5.2, D17). Height is a bone
-  scale: items follow it through their skin weights.
+  as the body: `weight_min`, `weight_max`, `chest_min`, `chest_max`, `chest_max_half` (the half-way stage of a two-stage
+  slider, `<slider>_<end>_half`), `muscle_min`, `muscle_max`, `hips_min`, `hips_max` (spec §5.2, D17, D36). Height is a bone
+  scale: items follow it through their skin weights. Items don't author these by hand: the morph transfer step
+  (`Scripts/Blender/transfer_body_morphs.py`, `"morphSource"` in item.json) derives them from the body's shape keys.
 - **Item edges** seal against the body: the inner surface of an edge goes slightly (≈ 0.3 cm) into
   the skin, so nobody can look under a raised edge (M0 armpit fix).
 - **Hidden body regions:** each item lists `HidesBodyRegions`; region meshes keep a ≥ 3 cm margin to the
