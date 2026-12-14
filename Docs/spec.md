@@ -157,14 +157,14 @@ Items marked **[verify in M0]** depend on engine features whose exact behavior h
 ```
 
 ### 4.1 Validation rules (client and server)
-- All IDs exist in the item catalog of `catalogVersion` (or a newer one) and fit `base` and their slot. This includes eye/brow/mouth shapes, make-up styles, face details and poses: they are all catalog entries with their own slot (§5.4).
+- All IDs exist in the item catalog of `catalogVersion` (or a newer one) and fit `base` and their slot (`FItemCatalog::Validate`, ADCharacter, M1; the server runs the same rules from `ItemCatalog.json`). Retired ids are valid, they load as their replacement (§4.1a). This includes eye/brow/mouth shapes, make-up styles, face details and poses: they are all catalog entries with their own slot (§5.4).
 - Colors `#RRGGBB` in **sRGB**; the assembler converts to linear before setting material parameters. Sliders and opacity `0 ≤ x ≤ 1`; `colors` length = item's color region count.
 - `fullBody` set ⇒ `top` and `bottom` are `null`. Accessories: max 1 per accessory slot (head, face, ears, neck, wrist, hand, waist, back), so at most 8. Face details: max 8.
 - Max serialized size 8 KB, measured on the canonical form (condensed, fixed key order, slider keys sorted; `FCharacterDataJson::ToJsonString`). Raw input is capped at 32 KB before parsing so pretty-printed exports still load.
 - Formats (M1, `ADCore`; the same rules in `character.schema.json`): ids `^[a-z][a-z0-9_]{0,63}$`; slider names (body and face) `^[a-z][A-Za-z0-9]{0,31}$`, at most 32 each, missing sliders mean 0.5; `catalogVersion` `^[0-9A-Za-z._-]{1,32}$`; colors upper-case `#RRGGBB`; at most 8 colors per item; accessory ids and face detail ids are unique.
 - All top-level sections and all slot keys are required; empty slots and make-up layers are written as `null` (in C++ an empty `Id` / `Style`). Slider names are not hard-coded in C++ or the schema: they are validated against `DT_BodySliders` / face data later.
 - **Unknown fields are an error** at the current schema version (`additionalProperties: false`, error `unknown_field`). A newer version is detected by `schemaVersion` first (`unsupported_version`) and never parsed further.
-- Errors carry a stable code (`malformed_json`, `too_large`, `missing_field`, `unknown_field`, `wrong_type`, `out_of_range`, `invalid_format`, `too_many`, `duplicate`, `conflict`, `unsupported_version`, `no_migration`, `migration_failed`) and a JSON path; the edge function returns the same codes.
+- Errors carry a stable code (`malformed_json`, `too_large`, `missing_field`, `unknown_field`, `wrong_type`, `out_of_range`, `invalid_format`, `too_many`, `duplicate`, `conflict`, `unsupported_version`, `no_migration`, `migration_failed`; catalog rules, M1: `unknown_item`, `wrong_slot`, `incompatible_base`, `wrong_color_count`; accessory slot used twice is `too_many`) and a JSON path; the edge function returns the same codes.
 
 ### 4.1a Loading data the client doesn't fully know
 - **Unknown item ID** (e.g. a gallery character made with a newer catalog): the slot's fallback item is used and the character still loads (NFR-031).
@@ -287,6 +287,8 @@ public:
     UPROPERTY(EditDefaultsOnly) TArray<FName> HidesBodyRegions;
     UPROPERTY(EditDefaultsOnly) TArray<FName> Tags;
     UPROPERTY(EditDefaultsOnly) FAssetLicense License;        // FR-133–FR-135, §10.3
+    UPROPERTY(EditDefaultsOnly) FItemStats Stats;             // measured by the import script: LOD0 triangles, sections, bones, LODs, texture KB
+    UPROPERTY(EditDefaultsOnly) bool bSlotFallback = false;   // the slot's fallback item (§4.1a), at most one per slot
     UPROPERTY(EditDefaultsOnly) bool bRetired = false;
     UPROPERTY(EditDefaultsOnly) FName ReplacedBy;
 };
@@ -294,9 +296,11 @@ public:
 
 - **Mutable mapping:** `CO_Character` is generated from all item definitions by `UCharacterObjectBuilder` (ADEditor, `Scripts/Editor/build_character_object.py`, D32): slot -> object group (parameter name = slot in lower camel case, as in CharacterData, e.g. `hair`, `fullBody`), `ItemId` -> option. A slot with a default item is "one", otherwise "one or none" (empty option `None`). Adding or changing an item = import + rerun the build script; no hand-edited graph.
 - M0 implements `UItemDefinition` (ADCharacter) with the fields above plus `FAssetLicense` and `FColorRegion`; the license validator checks item records too. `ACreatorCharacter::Items` stands in for the catalog until M1.
-- Items are discovered through the **Asset Manager** (primary asset type `Item`).
-- Each slot has one **fallback item** (catalog config) used for retired-without-replacement or unknown IDs (§4.1a). Slots that may be empty (`null` in the JSON) fall back to empty.
-- `ADEditor` exports `ItemCatalog.json` (IDs, slots, bases, color region counts, retired map) with every build. The same file is uploaded to the backend for server-side validation (§9.3) and used to generate the **Credits** screen (FR-134).
+- Items are discovered through the **Asset Manager** (primary asset type `Item`, scanned in `/Game/AttiresDesire/Items`, cook rule AlwaysCook, `[/Script/Engine.AssetManagerSettings]` in `DefaultGame.ini`). `UItemCatalog::LoadAsync` loads all definitions with `LoadPrimaryAssets` (meshes stay soft references) and builds an `FItemCatalog`.
+- **M1 implementation (ADCharacter):** `FItemCatalog` is plain data built from `FCatalogItem` (a copy of the definition's catalog fields): `Find`, `ItemsInSlot`, `GetFallback`, `Resolve(slot, id, base)` (retired → `ReplacedBy` chain, loop safe → slot fallback → empty), `Validate(FCharacterData)` (the catalog rules of §4.1) and `ApplyFallbacks(FCharacterData)` (the loading rule of §4.1a: unknown / retired / misfit ids are substituted, colors are fitted to the replacement's regions, duplicates created by that are dropped). `catalogVersion` comes from `[AttiresDesire.Catalog] Version` in `DefaultGame.ini` (`YYYY.MM.DD-N`, bumped by hand with every change of the item set).
+- Each slot has one **fallback item** (`bSlotFallback` on the item, at most one per slot, never retired) used for retired-without-replacement, unknown and misfit IDs (§4.1a). Required slots (`hair`, `eyes`, `brows`, `mouth`, `pose`: CharacterData always fills them) must have one as soon as they have items; slots that may be empty (`null` in the JSON) fall back to empty.
+- **ItemId ledger:** `Schema/item-ids.json` lists every ItemId ever released (append-only, written by `import_item.py`). The validators fail when a ledger id is no longer in the catalog (deleted, NFR-031) and warn about ids that are not in the ledger yet.
+- `ADEditor` exports `ItemCatalog.json` and `Credits.json` (`UnrealEditor-Cmd.exe <uproject> -run=ItemCatalogExport [-Out=<dir>]`, `Scripts/export_catalog.ps1`; default `Build/Catalog/`; fails on catalog rule violations). The catalog file is uploaded to the backend for server-side validation (§9.3), the credits file feeds the **Credits** screen (FR-134). Formats are documented in `ADEditor/Public/ItemCatalogExport.h` (format 1): `ItemCatalog.json` = `format`, `catalogVersion`, `slots{<slot>: required, fallback}`, `items[]` (`id, slot, accessorySlot, bases, colorRegionCount, colorRegions[{name, default}], retired, replacedBy, fallback, tags, triangles`, sorted by slot then id), `retired{id: replacedBy}`; `Credits.json` = `format`, `catalogVersion`, `entries[]` (`itemId, slot, source, author, license, attribution, originUrl, attributionRequired`). No timestamps, so the files are diffable. `package.ps1` (not written yet) runs the same commandlet.
 
 ### 5.5 Thumbnails (FR-062)
 - `L_Thumbnail` sub-level (or an off-screen stage) with fixed camera, neutral pose and lighting; `USceneCaptureComponent2D` renders to a 512×768 render target with alpha.
@@ -426,6 +430,8 @@ Mapping of our presets onto engine scalability levels: Low = 0, Medium = 2, High
 | Shoes (pair) | ≤ 6 k |
 | Legwear | ≤ 4 k |
 | Accessory | ≤ 4 k |
+
+Per item (M1 allotments of the §7.3 character budgets, `ItemBudgets` in ADCharacter): mesh sections ≤ 2 (legwear and accessories ≤ 1), bones ≤ 160 and all in the base skeleton, texture memory (all mips of the textures used by the item's materials) ≤ 32 MB (hair, top, outerwear, full body, bottom), 16 MB (shoes), 8 MB (legwear, accessories); LOD0 and LOD1 are required. Slots without meshes (eyes, brows, mouth, make-up, face details, poses) have no mesh budget: a mesh there is an error until the spec gives it one.
 
 The editor validator (§10.4) rejects items over budget. The per-item budgets can add up to more than the 100 k character budget (e.g. full outfit + 8 accessories), because body hiding removes covered body triangles and few characters use every slot. `perf.ps1` therefore also loads a **worst-case character** (heaviest item per slot + max accessories); if it exceeds §7.3, the per-item budgets get lowered.
 
@@ -721,11 +727,12 @@ Meshy / open-source / artist ─► item draft
             ▼
      FBX export (naming per art style guide)
             ▼
-Unreal import via Python editor script (Scripts/Editor/import_item.py)
-   ├─ creates meshes, textures, toon material instances
-   ├─ creates DA_<ItemId> (UItemDefinition) incl. license fields
-   ├─ adds the item to CO_Character (Mutable) or the fallback setup
-   └─ renders the item thumbnail
+Unreal import via Python editor script (Scripts/Editor/import_item.py, manifest ArtSource/**/<ItemId>/item.json)
+   ├─ fails first if the license record is missing or incomplete (FR-133)
+   ├─ creates meshes (LOD1), textures, material instance
+   ├─ creates DA_<ItemId> (UItemDefinition) incl. license fields and measured stats, appends the id to Schema/item-ids.json
+   ├─ adds the item to CO_Character (Mutable) by rerunning build_character_object.py (D32)
+   └─ renders the item thumbnail (not yet: needs the creator UI tooling)
             ▼
 Editor validators (ADEditor) ─► budgets, naming, morphs, bones, license
             ▼
@@ -752,11 +759,12 @@ struct FAssetLicense
 ```
 
 ### 10.4 Validators (ADEditor, `UEditorValidatorBase`)
-Run on save and in CI (`-run=DataValidation`). Fail when:
+Run on save and in CI (`-run=DataValidation`, `Scripts/validate.ps1`). M1 implementation: `UAssetLicenseValidator` (meshes, textures, items) and `UItemDefinitionValidator` (items; rules in `ItemRules` / `ItemValidation`, ADEditor). Fail when:
 - license incomplete for its source type (CC-BY without attribution, AI-generated without generator/terms, NC/ND license, CC-BY-SA without approval);
 - triangle budget exceeded; missing LOD1;
-- required morph targets missing (approach 2 in §5.2) or bones not in the base skeleton;
-- naming convention violated; `ItemId` duplicated or reused from a retired item.
+- morph targets that don't exist on the body or bones not in the base skeleton, wrong skeleton, unknown hidden regions (the check that every moving body morph exists is done by the import script from the Blender data, §5.2);
+- naming convention violated (id `<name>_<nn>` with the slot prefix for outfit and hair, folder `Items/<Slot>/<ItemId>/`, `DA_`, `SK_`, `MI_`, `T_..._<BC|M|N>` per the art style guide); `ItemId` duplicated, reused from a retired item or deleted (ledger, NFR-031); a missing `TermsRef` file; recorded stats that differ from the mesh;
+- a `ReplacedBy` that is missing, in another slot or loops; more than one fallback per slot; a required slot without fallback.
 
 ### 10.5 Art style guide (M0)
 `Docs/art-style-guide.md`: toon ramp, outline width, texel density, texture layout and region mask channels, morph and bone naming, MPFB2 export settings, neck-seam rules, Meshy prompt/reference conventions for a consistent style.
@@ -900,3 +908,4 @@ GitHub Actions on a **self-hosted Windows runner** (the dev PC or a dedicated ma
 | D31 | 2026-11-25 | Height slider = bone scale (Root ×s, head ×1/s) via `UBodyAnimInstance`, not morph targets; body exported in cm (bone scale 1); LOD1 50 % with remapped morphs below screen size 0.3 | Animation and skinned clothing follow bones, not morphs; MakeHuman keeps the head size when height changes; ×100 root scale breaks bone scaling and retargeting |
 | D32 | 2026-11-25 | `CO_Character`'s graph is **generated from the item definitions** in C++ (`UCharacterObjectBuilder`, ADEditor) instead of edited by hand | Reviewable, reproducible, data-driven (NFR-061). Mutable's node classes are private, so nodes are created through the public UEdGraph API and configured by property reflection; the builder fails naming the node class/property if a Mutable update renames one. No engine or plugin changes |
 | D33 | 2026-12-12 | **M0 go**: continue with M1 on the M0 stack (UE 5.8, MakeHuman body_a, Mutable D18, toon A + hull + TSR D16) | All M0 exit criteria met: 2.65 ms frame / 2.09 ms GPU at 1080p High on the RTX 5080 with §7.3 budgets met; slider drag instant (0.002 ms per change); no clothing clipping at combined slider extremes; the developer likes the look. Carried into M1: two-stage chest morph (§5.2), shadow method (§6.2), rig retargeting check (§5.2), LOD1 skin hiding, residual +0.47 MB per swap in perf.ps1 (stable, under the 64 MB limit) |
+| D34 | 2026-12-14 | Item catalog (M1): the slot fallback is a flag on the item (`bSlotFallback`), `catalogVersion` is config (`[AttiresDesire.Catalog] Version`), released ids are kept in `Schema/item-ids.json`, per-item allotments of sections / bones / texture memory (§7.4), catalog error codes `unknown_item`, `wrong_slot`, `incompatible_base`, `wrong_color_count` | Data-driven without a separate config asset; the ledger is the only way to detect a deleted id (a deleted asset can't fail a validator); the allotments split the §7.3 character budgets so single items can be rejected; the codes extend §4.1 and are shared with the edge function in M2 |
