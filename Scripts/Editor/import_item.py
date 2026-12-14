@@ -92,7 +92,7 @@ def import_one(manifest_path, definition_only):
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"{path} does not exist: run without AD_DEFINITION_ONLY first")
         existing = unreal.load_asset(path)
-        mesh = existing.get_editor_property("mesh").get() if not existing.get_editor_property("mesh").is_null() else None
+        mesh = existing.get_editor_property("mesh")
         item = ensure_definition(dest, manifest, lic, None)
     else:
         if "mesh" not in manifest:
@@ -135,13 +135,19 @@ def import_one(manifest_path, definition_only):
         raise RuntimeError(f"{item_id}: could not measure the mesh")
     lib.save(item)
 
+    return item
+
+
+def check_and_register(item):
+    """Validator rules after everything is written (catalog-wide rules need all items of the batch saved first)."""
+    item_id = str(item.get_editor_property("item_id"))
     problems = [p for p in unreal.ItemImportLibrary.check_item(item) if not p.startswith("warning: ")]
     if problems:
         raise RuntimeError(f"{item_id}: validator rules violated (spec §10.4): " + "; ".join(problems))
     if not unreal.ItemImportLibrary.add_to_ledger(item_id):
         raise RuntimeError("could not write Schema/item-ids.json")
     stats = item.get_editor_property("stats")
-    lib.log(f"{item_id}: ok ({'definition only' if definition_only else 'imported'}), {stats.get_editor_property('triangles')} triangles, "
+    lib.log(f"{item_id}: ok, {stats.get_editor_property('triangles')} triangles, "
             f"{stats.get_editor_property('sections')} sections, {stats.get_editor_property('lod_count')} LODs")
 
 
@@ -151,8 +157,9 @@ def main():
     manifests = lib.find_manifests(selector)
     if not manifests:
         raise RuntimeError("no item.json manifests found under ArtSource/")
-    for path in manifests:
-        import_one(path, definition_only)
+    items = [import_one(path, definition_only) for path in manifests]
+    for item in items:
+        check_and_register(item)
     lib.log("done")
 
 

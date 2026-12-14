@@ -109,9 +109,9 @@ void FItemRulesSpec::Define()
 			Top.ColorRegions.Reset();
 			TestTrue(TEXT("no regions"), Mentions(ItemRules::CheckFields(Top), TEXT("1-3 color regions")));
 			Top = Make(TEXT("top_tank_01"), EItemSlot::Top);
-			Top.ColorRegions.Add(Top.ColorRegions[0]); Top.ColorRegions.Add(Top.ColorRegions[0]);
+			const FColorRegion Region = Top.ColorRegions[0]; Top.ColorRegions.Add(Region); Top.ColorRegions.Add(Region);
 			TestTrue(TEXT("duplicate region names"), Mentions(ItemRules::CheckFields(Top), TEXT("unique")));
-			Top.ColorRegions.Add(Top.ColorRegions[0]);
+			Top.ColorRegions.Add(Region);
 			TestTrue(TEXT("4 regions"), Mentions(ItemRules::CheckFields(Top), TEXT("at most 3")));
 		});
 
@@ -209,7 +209,8 @@ void FItemRulesSpec::Define()
 			TestTrue(TEXT("missing target"), Mentions(ItemRules::CheckCatalog({ Make(TEXT("hair_a_01"), EItemSlot::Hair, true), Retired(TEXT("hair_old_01"), EItemSlot::Hair, TEXT("hair_nope_01")) }, L), TEXT("is not in the catalog")));
 			TestTrue(TEXT("other slot"), Mentions(ItemRules::CheckCatalog({ Make(TEXT("hair_a_01"), EItemSlot::Hair, true), Make(TEXT("top_a_01"), EItemSlot::Top), Retired(TEXT("hair_old_01"), EItemSlot::Hair, TEXT("top_a_01")) }, L), TEXT("another slot")));
 			TestTrue(TEXT("loop"), Mentions(ItemRules::CheckCatalog({ Make(TEXT("hair_a_01"), EItemSlot::Hair, true), Retired(TEXT("hair_old_01"), EItemSlot::Hair, TEXT("hair_older_01")), Retired(TEXT("hair_older_01"), EItemSlot::Hair, TEXT("hair_old_01")) }, L), TEXT("loops")));
-			TestEqual(TEXT("retired without replacement is allowed"), ItemRules::CheckCatalog({ Make(TEXT("hair_a_01"), EItemSlot::Hair, true), Retired(TEXT("hair_old_01"), EItemSlot::Hair, TEXT("")) }, L).Num(), 0);
+			const TArray<FItemProblem> NoReplacement = ItemRules::CheckCatalog({ Make(TEXT("hair_a_01"), EItemSlot::Hair, true), Retired(TEXT("hair_old_01"), EItemSlot::Hair, TEXT("")) }, Ledger({ TEXT("hair_a_01"), TEXT("hair_old_01") }));
+			TestEqual(TEXT("retired without replacement is allowed"), NoReplacement.Num(), 0);
 		});
 
 		It("checks fallbacks: at most one per slot, required slots need one", [this]()
