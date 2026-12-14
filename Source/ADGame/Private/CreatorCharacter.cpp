@@ -6,6 +6,10 @@
 #include "BodyAnimInstance.h"
 #include "BodySliders.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "ReferenceSkeleton.h"
 #include "CreatorCameraRig.h"
 #include "CreatorLookSubsystem.h"
 #include "CreatorShots.h"
@@ -33,6 +37,8 @@ struct FItemBenchState
 	TFunction<void(const FItemBenchResult&)> Done;
 };
 
+const FSoftObjectPath ACreatorCharacter::DefaultBodyRegionsPath(TEXT("/Game/AttiresDesire/Characters/Base/BodyA/DT_BodyRegions.DT_BodyRegions"));
+
 ACreatorCharacter::ACreatorCharacter()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -43,7 +49,11 @@ ACreatorCharacter::ACreatorCharacter()
 	Body->SetupAttachment(RootComponent);
 	// Imported meshes face +Y (Blender -Y forward); the stage convention is +X (camera rig yaw 0).
 	Body->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
-	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Only region picking (spec §8.2a) uses the body's physics asset: queries on the CreatorPick channel, nothing else collides.
+	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Body->SetCollisionObjectType(ECC_Pawn);
+	Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Body->SetCollisionResponseToChannel(CREATOR_PICK_CHANNEL, ECR_Block);
 	Body->SetGenerateOverlapEvents(false);
 	Body->SetCanEverAffectNavigation(false);
 	// Bone-scale sliders (height) run in this anim instance; animation and leader-pose clothing follow.
@@ -84,6 +94,11 @@ void ACreatorCharacter::BeginPlay()
 	Super::BeginPlay();
 	BaseBodyMesh = Body->GetSkeletalMeshAsset();
 	ApplyBodySliders();
+	if (!BodyRegions)
+	{
+		// Async, like every load (CLAUDE.md §7): regions are available a few frames after the stage starts.
+		RegionsHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(DefaultBodyRegionsPath, FStreamableDelegate::CreateUObject(this, &ACreatorCharacter::OnRegionsLoaded));
+	}
 	if (GetWorld() && GetWorld()->IsGameWorld())
 	{
 		CreateAssembler({});
@@ -122,6 +137,10 @@ void ACreatorCharacter::RefreshLook()
 
 void ACreatorCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (HighlightedRegion != NAME_None)
+	{
+		SetHighlightedRegion(NAME_None);
+	}
 	if (UCreatorLookSubsystem* Look = GetWorld() ? GetWorld()->GetSubsystem<UCreatorLookSubsystem>() : nullptr)
 	{
 		Look->OnMaterialsChanged.RemoveAll(this);
@@ -201,6 +220,7 @@ void ACreatorCharacter::SetBody(USkeletalMesh* Mesh, UDataTable* Sliders)
 	Body->SetSkeletalMeshAsset(Mesh);
 	BaseBodyMesh = Mesh;
 	ApplyBodySliders();
+	UpdateHighlight();
 }
 
 void ACreatorCharacter::ResetBodySliders()
@@ -253,6 +273,8 @@ void ACreatorCharacter::CreateAssembler(const TMap<EItemSlot, FName>& InitialIte
 	Assembler = NewObject<UCharacterAssembler>(this);
 	// A new mesh clears morph weights (and Mutable meshes carry the item morphs): re-apply the sliders.
 	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::ApplyBodySliders);
+	// Mutable's generated mesh has no picking bodies: the base body's physics asset goes on the component again.
+	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::ApplyPickPhysics);
 	// New meshes come with new materials and components (leader pose): re-apply the look variant.
 	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::RefreshLook);
 	// ... and new material instances: write the region colors again (after the look has wrapped them).
@@ -885,4 +907,171 @@ namespace
 		TEXT("ad.ItemBench"),
 		TEXT("Measures item swap latency (spec §5.3): 'ad.ItemBench [swaps]' alternates hair styles and the top, logs statistics."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ItemBenchCommand));
+}
+
+// --- click-to-edit regions (FR-010, FR-011, spec §8.2a) ---
+
+void ACreatorCharacter::OnRegionsLoaded()
+{
+	if (!BodyRegions && RegionsHandle.IsValid())
+	{
+		BodyRegions = Cast<UDataTable>(RegionsHandle->GetLoadedAsset());
+		if (!BodyRegions)
+		{
+			UE_LOG(LogADGame, Warning, TEXT("CreatorCharacter: %s did not load; clicking regions is off."), *DefaultBodyRegionsPath.ToString());
+		}
+	}
+}
+
+void ACreatorCharacter::SetBodyRegions(UDataTable* Table)
+{
+	BodyRegions = Table;
+}
+
+void ACreatorCharacter::ApplyPickPhysics()
+{
+	UPhysicsAsset* Base = BaseBodyMesh ? BaseBodyMesh->GetPhysicsAsset() : nullptr;
+	if (Base && Body && Body->GetPhysicsAsset() != Base)
+	{
+		Body->SetPhysicsAsset(Base, /*bForceReInit*/ true);
+	}
+}
+
+TArray<FName> ACreatorCharacter::GetRegionIds() const
+{
+	return BodyRegions ? BodyRegions::GetRegionIds(*BodyRegions) : TArray<FName>();
+}
+
+const FBodyRegionRow* ACreatorCharacter::FindRegion(FName RegionId) const
+{
+	return BodyRegions ? BodyRegions->FindRow<FBodyRegionRow>(RegionId, TEXT("FindRegion"), false) : nullptr;
+}
+
+FName ACreatorCharacter::GetRegionForSlot(EItemSlot Slot) const
+{
+	return BodyRegions ? BodyRegions::FindRegionForSlot(*BodyRegions, Slot) : NAME_None;
+}
+
+bool ACreatorCharacter::HasItemInSlot(EItemSlot Slot) const
+{
+	if (Assembler && Assembler->SupportsSlot(Slot))
+	{
+		return !Assembler->GetItem(Slot).IsNone();
+	}
+	for (const TPair<EItemSlot, FString>& Entry : CharacterApply::ItemsOf(StoredData))
+	{
+		if (Entry.Key == Slot)
+		{
+			return !Entry.Value.IsEmpty();
+		}
+	}
+	return false;
+}
+
+namespace
+{
+	/** Component-space transform of a bone in the reference pose. */
+	FTransform RestBoneTransform(const FReferenceSkeleton& Ref, int32 BoneIndex)
+	{
+		FTransform T = FTransform::Identity;
+		for (int32 I = BoneIndex; I != INDEX_NONE; I = Ref.GetParentIndex(I))
+		{
+			T = T * Ref.GetRefBonePose()[I];
+		}
+		return T;
+	}
+}
+
+bool ACreatorCharacter::PickRegion(const FVector& RayStart, const FVector& RayDirection, FCreatorPickResult& Out) const
+{
+	Out = FCreatorPickResult();
+	UWorld* World = GetWorld();
+	if (!World || !Body || !BodyRegions || !BaseBodyMesh)
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CreatorPick), /*bTraceComplex*/ false);
+	Params.bReturnPhysicalMaterial = false;
+	FHitResult Hit;
+	if (!World->LineTraceSingleByChannel(Hit, RayStart, RayStart + RayDirection.GetSafeNormal() * 5000.0, CREATOR_PICK_CHANNEL, Params)
+		|| Hit.GetComponent() != Body)
+	{
+		return false;
+	}
+	Out.Body = Hit.BoneName;
+	Out.Location = Hit.ImpactPoint;
+
+	// Hit point in the reference pose's component space (so zones in the table are in a fixed space whatever the sliders did).
+	const FReferenceSkeleton& Ref = BaseBodyMesh->GetRefSkeleton();
+	const int32 BoneIndex = Ref.FindBoneIndex(Hit.BoneName);
+	FVector RestPoint = Body->GetComponentTransform().InverseTransformPosition(Hit.ImpactPoint);
+	if (BoneIndex != INDEX_NONE)
+	{
+		const FTransform Current = Body->GetSocketTransform(Hit.BoneName, RTS_Component);
+		RestPoint = RestBoneTransform(Ref, BoneIndex).TransformPosition(Current.InverseTransformPosition(RestPoint));
+	}
+	Out.Region = BodyRegions::Resolve(*BodyRegions, Hit.BoneName, RestPoint, [this](EItemSlot Slot) { return HasItemInSlot(Slot); });
+	return true;
+}
+
+void ACreatorCharacter::SetHighlightedRegion(FName RegionId)
+{
+	if (!FindRegion(RegionId))
+	{
+		RegionId = NAME_None;
+	}
+	if (RegionId == HighlightedRegion)
+	{
+		return;
+	}
+	HighlightedRegion = RegionId;
+	// The capsules follow the bones: slider changes show in the bones one update later, so re-send them after each bone update
+	// while a region is highlighted (SetHighlight ignores identical capsules). Nothing runs while no region is highlighted.
+	if (Body && RegionId.IsNone() && HighlightBoneHandle.IsValid())
+	{
+		Body->UnregisterOnBoneTransformsFinalizedDelegate(HighlightBoneHandle);
+		HighlightBoneHandle.Reset();
+	}
+	else if (Body && !RegionId.IsNone() && !HighlightBoneHandle.IsValid())
+	{
+		HighlightBoneHandle = Body->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(this, [this]() { UpdateHighlight(); }));
+	}
+	UpdateHighlight();
+}
+
+void ACreatorCharacter::UpdateHighlight()
+{
+	UCreatorLookSubsystem* Look = GetWorld() ? GetWorld()->GetSubsystem<UCreatorLookSubsystem>() : nullptr;
+	if (!Look)
+	{
+		return;
+	}
+	const FBodyRegionRow* Row = FindRegion(HighlightedRegion);
+	if (!Row || Row->Highlight.IsEmpty() || !Body || !BaseBodyMesh)
+	{
+		Look->ClearHighlight();
+		return;
+	}
+	// Radii and offsets are cm at the reference height; the root bone's slider scale carries them to the current body.
+	float Scale = 1.f;
+	if (const UBodyAnimInstance* Anim = Cast<UBodyAnimInstance>(Body->GetAnimInstance()))
+	{
+		Scale = Anim->GetBoneScale(BaseBodyMesh->GetRefSkeleton().GetBoneName(0));
+	}
+	FCreatorHighlight Highlight;
+	Highlight.ColorGroup = Row->HighlightColorGroup;
+	const FTransform ToWorld = Body->GetComponentTransform();
+	for (const FBodyRegionSegment& Segment : Row->Highlight)
+	{
+		if (Highlight.NumSegments >= BodyRegions::MaxSegments)
+		{
+			break;
+		}
+		const FVector A = ToWorld.TransformPosition(Body->GetSocketTransform(Segment.BoneA, RTS_Component).GetLocation() + Segment.OffsetA * Scale);
+		const FVector B = ToWorld.TransformPosition(Body->GetSocketTransform(Segment.BoneB, RTS_Component).GetLocation() + Segment.OffsetB * Scale);
+		Highlight.A[Highlight.NumSegments] = FVector4(A, Segment.Radius * Scale);
+		Highlight.B[Highlight.NumSegments] = FVector4(B, 0.0);
+		++Highlight.NumSegments;
+	}
+	Look->SetHighlight(Highlight);
 }

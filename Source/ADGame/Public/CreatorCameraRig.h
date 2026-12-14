@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
+#include "BodyRegions.h"
 #include "CreatorOrbit.h"
 #include "CreatorCameraRig.generated.h"
 
@@ -40,6 +41,18 @@ public:
 	/** Switches to a preset, animated unless bInstant (FR-002: ≤ 400 ms). */
 	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
 	void ApplyPreset(ECreatorCameraPreset Preset, bool bInstant = false);
+
+	/**
+	 * Animated move to a body region's framing (FR-010): the row's Framing (fractions of the body height, like a preset)
+	 * and, if the row sets one, its yaw; otherwise the current yaw stays. Same blend and orbit limits as the presets.
+	 */
+	void FocusRegion(const FBodyRegionRow& Region, bool bInstant = false);
+
+	/** The state the camera is at or moving to (the blend target while blending). */
+	const FCreatorOrbitState& GetTargetOrbitState() const { return bBlending ? BlendTo : State; }
+
+	/** True after FocusRegion until a preset is applied (free orbit / pan / zoom keep it). */
+	bool IsRegionFocus() const { return bRegionFocus; }
 
 	/** Orbit by degrees around the subject's vertical axis (yaw) and up/down (positive elevation = camera higher). */
 	UFUNCTION(BlueprintCallable, Category = "Creator|Camera")
@@ -101,6 +114,7 @@ protected:
 	float ZoomStepFactor = 0.88f;
 
 private:
+	void MoveTo(const FCreatorOrbitState& Target, bool bInstant);
 	void ApplyStateToCamera();
 	FCreatorSubjectFrame ComputeSubjectFrame() const;
 	void HandleSubjectBodyChanged(ACreatorCharacter* Character);
@@ -120,4 +134,5 @@ private:
 	float BlendElapsed = 0.f;
 	bool bBlending = false;
 	ECreatorCameraPreset LastPreset = ECreatorCameraPreset::Full;
+	bool bRegionFocus = false;
 };
