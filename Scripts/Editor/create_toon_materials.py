@@ -161,7 +161,7 @@ float3 shade = Albedo * ShadeTint.rgb;
 float3 col = lerp(shade, Albedo, lit) * LightColor.rgb + Albedo * Ambient.rgb * 0.35;
 float rim = pow(saturate(1.0 - dot(n, normalize(V))), RimPower) * RimStrength * (0.35 + 0.65 * lit);
 float3 result = col + rim * LightColor.rgb;
-// Region hover highlight (spec §8.2a): a soft tint inside up to six world-space capsules, only while HC.a > 0 (the branch is uniform,
+// Region hover highlight (spec §8.2a): a soft tint inside up to six world-space capsules (radius = distance from the bone axis to the surface, plus a margin), only while HC.a > 0 (the branch is uniform,
 // so the surface costs nothing more than one compare when it is off). HG selects a ColorGroup (-1 = all materials).
 if (HC.a > 0.001 && (HG < -0.5 || abs(HG - Group) < 0.5))
 {
@@ -176,9 +176,9 @@ if (HC.a > 0.001 && (HG < -0.5 || abs(HG - Group) < 0.5))
         float3 ba = SB[i] - SA[i].xyz;
         float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1.0e-4));
         float d = length(pa - ba * h);
-        m = max(m, r > 0.01 ? 1.0 - smoothstep(r * 0.6, r, d) : 0.0);
+        m = max(m, r > 0.01 ? 1.0 - smoothstep(r * 0.8, r * 1.15, d) : 0.0);
     }
-    result = lerp(result, result * 0.75 + HC.rgb * 0.55, m * HC.a * 0.55);
+    result = lerp(result, (result * 0.8 + HC.rgb * 0.3) * lerp(float3(1, 1, 1), HC.rgb, 0.6), m * HC.a * 0.6);
 }
 return result;
 """

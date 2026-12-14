@@ -77,16 +77,16 @@ def regions():
     hair_group = 4  # CharacterColors::Hair (CharacterApply.h); a test checks it
     arms = []
     for s in ("l", "r"):
-        arms += [seg(f"clavicle_{s}", f"upperarm_{s}", 5.5),
-                 seg(f"upperarm_{s}", f"lowerarm_{s}", 5.5),
-                 seg(f"lowerarm_{s}", f"middle_03_{s}", 5.0)]
-    legs = [seg("thigh_l", "thigh_r", 10.5)]
+        arms += [seg(f"clavicle_{s}", f"upperarm_{s}", 7.0),
+                 seg(f"upperarm_{s}", f"lowerarm_{s}", 7.0),
+                 seg(f"lowerarm_{s}", f"middle_03_{s}", 6.0)]
+    legs = [seg("thigh_l", "thigh_r", 14.0)]
     for s in ("l", "r"):
-        legs += [seg(f"thigh_{s}", f"calf_{s}", 8.5)]
-    legs += [seg("calf_l", "foot_l", 6.5), seg("calf_r", "foot_r", 6.5)]
+        legs += [seg(f"thigh_{s}", f"calf_{s}", 11.5)]
+    legs += [seg("calf_l", "foot_l", 8.0), seg("calf_r", "foot_r", 8.0)]
     feet = []
     for s in ("l", "r"):
-        feet += [seg(f"foot_{s}", f"ball_{s}", 5.5), seg(f"ball_{s}", f"ball_{s}", 4.5, off_b=(0, 6, 0))]
+        feet += [seg(f"foot_{s}", f"ball_{s}", 7.0), seg(f"ball_{s}", f"ball_{s}", 5.5, off_b=(0, 6, 0))]
 
     def row(name, display, category, sub, bodies, slots, frame, highlight, **extra):
         r = {"Name": name, "DisplayName": f'NSLOCTEXT("BodyRegions", "{name}", "{display}")', "Category": category, "SubSection": sub,
@@ -96,14 +96,14 @@ def regions():
 
     return [
         row("face", "Face", "face", "", ["head"], ["Eyes", "Brows", "Mouth", "Lipstick", "Blush", "Eyeshadow", "Eyeliner", "FaceDetail"],
-            framing(0.93, 0.24, 2.0), [seg("head", "head", 11.5, off_a=(0, 0, 5), off_b=(0, 0, 5))]),
+            framing(0.93, 0.24, 2.0), [seg("head", "head", 13.0, off_a=(0, 0, 5), off_b=(0, 0, 5))]),
         # Hair claims the top and back of the head (the head body's zones); it can only be picked while hair is worn.
         row("hair", "Hair", "hair", "", ["head"], ["Hair"], framing(0.95, 0.30, 8.0),
-            [seg("head", "head", 12.5, off_a=(0, 2, 153), off_b=(0, 2, 153)), seg("head", "head", 8.0, off_a=(0, -2, 150), off_b=(0, -9, 126))],
+            [seg("head", "head", 14.0, off_a=(0, -1, 8), off_b=(0, -1, 8)), seg("head", "head", 9.0, off_a=(0, -2, 5), off_b=(0, -9, -19))],
             PickPriority=10, bRequiresItem=True, HighlightColorGroup=hair_group,
             PickZones=[zone((-20, -20, 155), (20, 30, 200)), zone((-20, -20, 140), (20, 3, 200))]),
         row("torso", "Torso", "body", "torso", ["spine_01", "spine_03", "neck_01"], ["Top", "Outerwear", "FullBody"], framing(0.66, 0.42, 4.0),
-            [seg("spine_01", "spine_03", 13.5), seg("spine_03", "neck_01", 12.5), seg("neck_01", "head", 5.0, off_b=(0, 0, -3))]),
+            [seg("spine_01", "spine_03", 17.0), seg("spine_03", "neck_01", 16.0), seg("neck_01", "head", 7.0, off_b=(0, 0, -3))]),
         row("arms", "Arms", "body", "arms", ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l", "clavicle_r", "upperarm_r", "lowerarm_r", "hand_r"], [],
             framing(0.70, 0.46, 4.0), arms),
         row("legs", "Legs", "body", "legs", ["pelvis", "thigh_l", "calf_l", "thigh_r", "calf_r"], ["Bottom", "Legwear"], framing(0.30, 0.62, 3.0), legs),
