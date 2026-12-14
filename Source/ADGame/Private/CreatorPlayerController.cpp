@@ -6,6 +6,7 @@
 #include "CreatorCharacter.h"
 #include "CreatorDevPanel.h"
 #include "CreatorHUD.h"
+#include "CreatorUiHooks.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -37,6 +38,21 @@ namespace
 		{
 			Mapping.Modifiers.Add(NewObject<UInputModifierNegate>(Context));
 		}
+	}
+}
+
+namespace
+{
+	/** The pointer is over the creator UI, the developer panel, or one of their sliders is being dragged. */
+	bool IsPointerOverUi()
+	{
+#if !UE_BUILD_SHIPPING
+		if (CreatorDevPanel::BlocksCameraInput())
+		{
+			return true;
+		}
+#endif
+		return CreatorUiHooks::IsCameraInputBlocked();
 	}
 }
 
@@ -184,14 +200,12 @@ void ACreatorPlayerController::OnMouseLook(const FInputActionValue& Value)
 	{
 		return;
 	}
-#if !UE_BUILD_SHIPPING
-	if (CreatorDevPanel::BlocksCameraInput())
+	if (IsPointerOverUi())
 	{
 		// Pointer over the developer panel or dragging its slider: no orbit/pan, and no jump afterwards.
 		bWasDragging = false;
 		return;
 	}
-#endif
 	// Mouse2D only signals that the mouse moved. Its raw delta is in device counts, not screen pixels,
 	// so the drag distance is measured from the cursor position instead (resolution-independent feel).
 	const bool bOrbitDrag = IsInputKeyDown(EKeys::LeftMouseButton) || IsInputKeyDown(EKeys::MiddleMouseButton);
@@ -251,12 +265,10 @@ void ACreatorPlayerController::OnPanRate(const FInputActionValue& Value)
 
 void ACreatorPlayerController::OnZoomSteps(const FInputActionValue& Value)
 {
-#if !UE_BUILD_SHIPPING
-	if (CreatorDevPanel::BlocksCameraInput())
+	if (IsPointerOverUi())
 	{
 		return;
 	}
-#endif
 	if (ACreatorCameraRig* Rig = GetRig())
 	{
 		Rig->AddZoomSteps(Value.Get<float>());
@@ -445,12 +457,10 @@ bool ACreatorPlayerController::PickAtCursor(const FVector2D& Cursor, FCreatorPic
 
 void ACreatorPlayerController::OnSelectPressed()
 {
-#if !UE_BUILD_SHIPPING
-	if (CreatorDevPanel::BlocksCameraInput())
+	if (IsPointerOverUi())
 	{
 		return;
 	}
-#endif
 	float X = 0.f, Y = 0.f;
 	if (!GetMousePosition(X, Y))
 	{
@@ -529,13 +539,11 @@ void ACreatorPlayerController::UpdateHover()
 	}
 	LastHoverCursor = Cursor;
 	bHoverPinned = false;
-#if !UE_BUILD_SHIPPING
-	if (CreatorDevPanel::BlocksCameraInput())
+	if (IsPointerOverUi())
 	{
 		SetHoveredRegion(NAME_None);
 		return;
 	}
-#endif
 	FCreatorPickResult Pick;
 	SetHoveredRegion(PickAtCursor(Cursor, Pick) ? Pick.Region : FName(NAME_None));
 }

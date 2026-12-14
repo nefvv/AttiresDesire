@@ -4,7 +4,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, etc.) working in 
 
 ## 1. Project in one paragraph
 
-**Attire's Desire** is a PC game (Unreal Engine 5.8, Windows) with an anime-style character creator at its core. Players get a story prompt, design a 3D character that fits it, publish it, and the community likes, comments and ranks the entries, all inside the game. Stack: C++ game modules, Blueprints for UI layout and glue, **Mutable** for character assembly, toon materials for the realistic-anime look, **MakeHuman (CC0)** as the base body source, **Supabase (EU)** as backend (auth, Postgres with RLS, storage, edge functions in TypeScript/Deno).
+**Attire's Desire** is a PC game (Unreal Engine 5.8, Windows) with an anime-style character creator at its core. Players get a story prompt, design a 3D character that fits it, publish it, and the community likes, comments and ranks the entries, all inside the game. Stack: C++ game modules (including the UI layout, D38), Blueprints for animation graphs, visual tuning and glue, **Mutable** for character assembly, toon materials for the realistic-anime look, **MakeHuman (CC0)** as the base body source, **Supabase (EU)** as backend (auth, Postgres with RLS, storage, edge functions in TypeScript/Deno).
 
 ## 2. Source of truth
 
@@ -80,7 +80,7 @@ Text is reviewable and diffable; binary assets are not. Use the first option tha
 1. **C++** for all logic (character system, data, backend, view models, validators).
 2. **Unreal Python editor scripts** (`Scripts/Editor/*.py`) for repeatable asset work: importing items, creating data assets and material instances, batch property changes. Scripts must be idempotent (safe to run twice).
 3. **Unreal MCP editor actions** for one-off inspection and small edits (checking an asset, setting a property, placing an actor, taking a screenshot).
-4. **Blueprint editing** only for UI layout, animation graphs and visual tuning. Keep Blueprints thin: no business logic, no backend calls, no character rules in Blueprints.
+4. **Blueprint editing** only for animation graphs and visual tuning (and thin styling subclasses of C++ UI widgets, if ever needed). UI layout lives in C++ (D38). Keep Blueprints thin: no business logic, no backend calls, no character rules in Blueprints.
 
 Rules for binary assets (`.uasset`, `.umap`):
 - **Lock before editing** (`git lfs lock <file>`), unlock after commit. Never edit an asset someone else has locked.
@@ -117,7 +117,8 @@ Rules for binary assets (`.uasset`, `.umap`):
 - Until target hardware is tested (D25), the RTX 5080 dev machine is the fps reference. "60 fps on the dev machine" alone proves little: always report the per-character budgets (spec §7.3) and GPU/game-thread ms from the stats overlay and `perf.ps1`, so later optimization doesn't become a rewrite.
 
 ### UI
-- CommonUI base classes in C++, layout in Blueprint. Logic lives in view models.
+- CommonUI widgets in C++ that build their widget trees in C++ (D38: no UMG Blueprint layout assets, so agents can work headless and every layout is reviewable). Logic lives in view models (`UObject`s with native multicast delegates, D21: no UMG MVVM plugin). `ADGame` must not depend on `ADUI`: the UI registers itself through `ADGame/CreatorUiHooks.h`.
+- Creator UI keys must not clash with the stage controller's keys (A/D/W/S/Q/E/1/2/3, arrows, `[ ]`, Tab, Enter, Esc, Backspace, F3, F6, gamepad sticks/triggers/D-pad/shoulders/A/B) or the engine debug bindings (`BaseInput.ini` `DebugExecBindings`); UI actions are CommonUI input actions (`ADUI/ADUIStyle.h`).
 - All user-visible strings are `FText` via localization (`LOCTEXT`/string tables). No hard-coded UI text (NFR-052).
 - User-generated text is always plain text: no rich-text decorators or markup parsing on user content (NFR-041).
 - Every screen must be usable with mouse and keyboard; gamepad navigation via CommonUI where the milestone requires it.
@@ -188,6 +189,6 @@ Don't delete or weaken a failing test to make the suite pass. Fix the code, or e
 
 ## 14. Current milestone
 
-> **M1: Creator prototype, offline** (spec §13). M0 is complete (go decision D33; D16–D18 recorded). Focus: `FCharacterData` + JSON + schema fixtures + migration framework; `UItemDefinition`, Asset Manager, catalog export, validators, import script; categories body (5 sliders), skin, eyes, hair (≥ 5), top/bottom/shoes (≥ 4 each), color regions; click-to-edit body regions with camera focus (FR-010, FR-011, D28); undo/redo, randomize, reset, local drafts, JSON export/import; manual quality presets. Exit criteria: spec §13 M1. Items are still placeholders (§11). Open decisions to bring to the developer when reached: D21 (UI binding, MVVM plugin vs. delegates) and the [verify in M1] items in the spec. No backend, no accounts yet (M2).
+> **M1: Creator prototype, offline** (spec §13). M0 is complete (go decision D33; D16–D18 recorded). Focus: `FCharacterData` + JSON + schema fixtures + migration framework; `UItemDefinition`, Asset Manager, catalog export, validators, import script; categories body (5 sliders), skin, eyes, hair (≥ 5), top/bottom/shoes (≥ 4 each), color regions; click-to-edit body regions with camera focus (FR-010, FR-011, D28); undo/redo, randomize, reset, local drafts, JSON export/import; manual quality presets. Exit criteria: spec §13 M1. Items are still placeholders (§11). D21 (plain delegates) and D38 (UI layout in C++) are decided. Open decisions to bring to the developer when reached: the [verify in M1] items in the spec. No backend, no accounts yet (M2).
 
 Update this section when a milestone is completed.

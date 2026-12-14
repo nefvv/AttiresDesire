@@ -79,6 +79,9 @@ public:
 	/** Slider ids in table order. */
 	TArray<FName> GetBodySliderIds() const;
 
+	/** The row of a body slider in DT_BodySliders (label, default value, driver); null if the table has no such row. */
+	const FBodySliderRow* FindBodySliderRow(FName SliderId) const;
+
 	USkeletalMeshComponent* GetBodyMesh() const { return Body; }
 
 	/**

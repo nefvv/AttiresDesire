@@ -13,6 +13,7 @@
 		{ "Name": "ADEditor", "Type": "Editor", "LoadingPhase": "Default" }
 	],
 	"Plugins": [
+		{ "Name": "CommonUI", "Enabled": true },
 		{ "Name": "Mutable", "Enabled": true },
 		{ "Name": "PythonScriptPlugin", "Enabled": true },
 		{ "Name": "ModelContextProtocol", "Enabled": true },
