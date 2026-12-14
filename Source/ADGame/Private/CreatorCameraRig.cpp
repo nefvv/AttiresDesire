@@ -135,8 +135,19 @@ void ACreatorCameraRig::ApplyPreset(ECreatorCameraPreset Preset, bool bInstant)
 		return;
 	}
 	LastPreset = Preset;
-	const FCreatorOrbitState Target = CreatorOrbit::MakePresetState(*Spec, SubjectFrame, State.Yaw, FieldOfView, GetViewAspectRatio(), Limits);
+	bRegionFocus = false;
+	MoveTo(CreatorOrbit::MakePresetState(*Spec, SubjectFrame, State.Yaw, FieldOfView, GetViewAspectRatio(), Limits), bInstant);
+}
 
+void ACreatorCameraRig::FocusRegion(const FBodyRegionRow& Region, bool bInstant)
+{
+	bRegionFocus = true;
+	const float Yaw = Region.bSetYaw ? Region.Yaw : State.Yaw;
+	MoveTo(CreatorOrbit::MakePresetState(Region.Framing, SubjectFrame, Yaw, FieldOfView, GetViewAspectRatio(), Limits), bInstant);
+}
+
+void ACreatorCameraRig::MoveTo(const FCreatorOrbitState& Target, bool bInstant)
+{
 	if (bInstant || PresetBlendSeconds <= 0.f)
 	{
 		CancelBlend();

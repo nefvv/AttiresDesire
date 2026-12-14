@@ -6,6 +6,26 @@
 
 class USkeletalMesh;
 
+/** One picking body of the base body's physics asset (spec §8.2a): a capsule between two points (a sphere if they are equal) on a bone. */
+USTRUCT(BlueprintType)
+struct ADEDITOR_API FPickBodySpec
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	FName Bone;
+
+	/** End points in the mesh's reference-pose component space (cm, +Y front, +Z up). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	FVector A = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	FVector B = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body")
+	float Radius = 5.f;
+};
+
 /**
  * Editor-only asset helpers for the body import scripts (Scripts/Editor/*.py), for settings the
  * engine's Python API does not expose.
@@ -46,6 +66,18 @@ public:
 	 * Mesh exists in Skeleton with the same parent. Interchange's "Skeleton" import option is not
 	 * applied by scripted imports (UE 5.8), so item imports create their own skeleton and call this.
 	 */
+	/** Bones with reference-pose positions and the bodies / shapes of the physics asset, one line each (diagnostics). */
+	UFUNCTION(BlueprintCallable, Category = "AttiresDesire|Editor")
+	static TArray<FString> DescribePhysicsAsset(USkeletalMesh* Mesh);
+
+	/**
+	 * Replaces the bodies of Mesh's physics asset by the picking bodies in Specs (D28, spec §8.2a): one body per bone,
+	 * a capsule / sphere from the reference pose, collision enabled, no constraints, no simulation. The bodies are
+	 * the targets of the `CreatorPick` trace channel; they must fit the body (the sliders move them with the bones).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AttiresDesire|Editor")
+	static bool BuildPickPhysicsAsset(USkeletalMesh* Mesh, const TArray<FPickBodySpec>& Specs);
+
 	UFUNCTION(BlueprintCallable, Category = "AttiresDesire|Editor")
 	static bool AssignSkeleton(USkeletalMesh* Mesh, USkeleton* Skeleton);
 };

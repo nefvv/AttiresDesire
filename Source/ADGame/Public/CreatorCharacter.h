@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "CharacterApply.h"
 #include "CharacterAssembler.h"
+#include "BodyRegions.h"
 #include "CharacterData.h"
 #include "ItemCatalog.h"
 #include "GameFramework/Actor.h"
@@ -28,6 +29,16 @@ class USkeletalMesh;
 class USkeletalMeshComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnCreatorBodyChanged, ACreatorCharacter* /*Character*/);
+
+/** Result of ACreatorCharacter::PickRegion. */
+struct FCreatorPickResult
+{
+	/** The region under the ray; NAME_None if the ray hit nothing or a body part without region. */
+	FName Region;
+	/** Physics body (bone) that was hit. */
+	FName Body;
+	FVector Location = FVector::ZeroVector;
+};
 
 /**
  * The character shown on the creator stage. Body sliders come from DT_BodySliders and only change
@@ -80,6 +91,36 @@ public:
 
 	/** Broadcast after any body slider changed the body's shape. */
 	FOnCreatorBodyChanged OnBodyChanged;
+
+	// --- click-to-edit regions (FR-010, FR-011, spec §8.2a) ---
+
+	/** DT_BodyRegions: the table set on the actor, else the default table, loaded asynchronously at BeginPlay. Null until loaded. */
+	const UDataTable* GetBodyRegions() const { return BodyRegions; }
+
+	/** Uses Table (row struct FBodyRegionRow) as the region table (tests, before or after play start). */
+	void SetBodyRegions(UDataTable* Table);
+
+	/** Region ids in table order (the gamepad cycling order). */
+	TArray<FName> GetRegionIds() const;
+
+	const FBodyRegionRow* FindRegion(FName RegionId) const;
+
+	/** Region that owns an item slot (hair -> "hair" ...), NAME_None if none. */
+	FName GetRegionForSlot(EItemSlot Slot) const;
+
+	/**
+	 * Line trace on the CreatorPick channel against the body's physics asset: the region under the ray. False if nothing
+	 * was hit; true with Region = NAME_None if a body without a region was hit. The trace only blocks on this character.
+	 */
+	bool PickRegion(const FVector& RayStart, const FVector& RayDirection, FCreatorPickResult& Out) const;
+
+	/** Tints the region's highlight capsules (MPC_Toon) or switches the highlight off (NAME_None / unknown region). Follows the body when sliders change. */
+	void SetHighlightedRegion(FName RegionId);
+
+	FName GetHighlightedRegion() const { return HighlightedRegion; }
+
+	/** Worn item in Slot, as far as the 3D view knows (assembler, else the stored data). */
+	bool HasItemInSlot(EItemSlot Slot) const;
 
 	/**
 	 * Builds the character from Data (spec §5.1, §5.3): the catalog substitutes unknown / retired / misfit ids
@@ -176,8 +217,19 @@ protected:
 	FString DebugConsoleCommand;
 #endif
 
+	/** Region table the character uses when none is set on the actor. */
+	static const FSoftObjectPath DefaultBodyRegionsPath;
+
+	/** DT_BodyRegions (row struct FBodyRegionRow). Optional on the actor; the default table is loaded at BeginPlay otherwise. */
+	UPROPERTY(EditAnywhere, Category = "Creator|Regions", meta = (RequiredAssetDataTags = "RowStructure=/Script/ADGame.BodyRegionRow"))
+	TObjectPtr<UDataTable> BodyRegions;
+
 private:
 	void ApplyBodySliders();
+	/** Puts the base body's pick physics asset on the body component again (Mutable's generated meshes bring their own). */
+	void ApplyPickPhysics();
+	void UpdateHighlight();
+	void OnRegionsLoaded();
 	bool SetBodySliderInternal(FName SliderId, float V, bool bBroadcast);
 	void SetStoredData(const FCharacterData& Data);
 	void OnLookMaterialsChanged();
@@ -193,6 +245,10 @@ private:
 
 	/** What the data says that isn't read back from the live character: colors, face, make-up, pose, accessories (resolved through the catalog). */
 	FCharacterData StoredData;
+
+	FName HighlightedRegion;
+	FDelegateHandle HighlightBoneHandle;
+	TSharedPtr<struct FStreamableHandle> RegionsHandle;
 
 	/** Built lazily from Items; invalidated by SetItemSetup. */
 	mutable FItemCatalog Catalog;

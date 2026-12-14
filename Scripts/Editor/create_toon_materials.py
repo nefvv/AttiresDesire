@@ -40,6 +40,7 @@ MPC_SCALARS = {
     "OutlineWidth": 1.5,      # pixels at 1080p
     "CelThreshold": 0.35,     # variant B: light luminance where lit turns into shade
     "CelShadeLevel": 0.55,    # variant B: brightness of the shade band
+    "HighlightGroup": -1.0,   # region hover highlight (spec §8.2a): ColorGroup of the materials it tints, -1 = all
 }
 MPC_VECTORS = {
     "LightDirection": (-0.55, 0.55, 0.63, 0.0),   # towards the light
@@ -47,7 +48,13 @@ MPC_VECTORS = {
     "AmbientColor": (0.32, 0.34, 0.42, 1.0),
     "ShadeTint": (0.78, 0.70, 0.84, 1.0),
     "OutlineColor": (0.10, 0.07, 0.09, 1.0),
+    # Region hover highlight: rgb = tint, a = strength (0 = off). The capsules are written at runtime by UCreatorLookSubsystem::SetHighlight.
+    "HighlightColor": (1.0, 0.80, 0.42, 0.0),
 }
+HIGHLIGHT_SEGMENTS = 6
+for _i in range(HIGHLIGHT_SEGMENTS):
+    MPC_VECTORS[f"HighlightA{_i}"] = (0.0, 0.0, 0.0, 0.0)   # xyz world position, w radius in cm (0 = slot unused)
+    MPC_VECTORS[f"HighlightB{_i}"] = (0.0, 0.0, 0.0, 0.0)
 
 
 def log(msg):
@@ -153,7 +160,27 @@ float lit = smoothstep(Threshold - Softness, Threshold + Softness, ndl);
 float3 shade = Albedo * ShadeTint.rgb;
 float3 col = lerp(shade, Albedo, lit) * LightColor.rgb + Albedo * Ambient.rgb * 0.35;
 float rim = pow(saturate(1.0 - dot(n, normalize(V))), RimPower) * RimStrength * (0.35 + 0.65 * lit);
-return col + rim * LightColor.rgb;
+float3 result = col + rim * LightColor.rgb;
+// Region hover highlight (spec §8.2a): a soft tint inside up to six world-space capsules (radius = distance from the bone axis to the surface, plus a margin), only while HC.a > 0 (the branch is uniform,
+// so the surface costs nothing more than one compare when it is off). HG selects a ColorGroup (-1 = all materials).
+if (HC.a > 0.001 && (HG < -0.5 || abs(HG - Group) < 0.5))
+{
+    float4 SA[6] = { A0, A1, A2, A3, A4, A5 };
+    float3 SB[6] = { B0.xyz, B1.xyz, B2.xyz, B3.xyz, B4.xyz, B5.xyz };
+    float m = 0.0;
+    [unroll]
+    for (int i = 0; i < 6; i++)
+    {
+        float r = SA[i].w;
+        float3 pa = P - SA[i].xyz;
+        float3 ba = SB[i] - SA[i].xyz;
+        float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1.0e-4));
+        float d = length(pa - ba * h);
+        m = max(m, r > 0.01 ? 1.0 - smoothstep(r * 0.8, r * 1.15, d) : 0.0);
+    }
+    result = lerp(result, (result * 0.8 + HC.rgb * 0.3) * lerp(float3(1, 1, 1), HC.rgb, 0.6), m * HC.a * 0.6);
+}
+return result;
 """
 
 
@@ -171,13 +198,21 @@ def ensure_toon(name, masked, mpc):
     # instance parameters (ColorGroup, RegionMask, Region0..2Color) work in the lit and the toon look.
     link(placeholder_material.add_region_tint(mat, color, -2000, -200), albedo, "A")
     link(tex, albedo, "B", "RGB")
-    toon = custom(mat, -400, 0, TOON_CODE, ["Albedo", "N", "V", "L", "LightColor", "Ambient", "ShadeTint", "Threshold", "Softness", "RimStrength", "RimPower"])
+    highlight_inputs = ["P", "Group", "HG", "HC"] + [f"{k}{i}" for i in range(HIGHLIGHT_SEGMENTS) for k in ("A", "B")]
+    toon = custom(mat, -400, 0, TOON_CODE, ["Albedo", "N", "V", "L", "LightColor", "Ambient", "ShadeTint", "Threshold", "Softness", "RimStrength", "RimPower"] + highlight_inputs)
     link(albedo, toon, "Albedo")
     link(node(mat, unreal.MaterialExpressionPixelNormalWS, -900, 100), toon, "N")
     link(node(mat, unreal.MaterialExpressionCameraVectorWS, -900, 200), toon, "V")
     for i, (pin, param) in enumerate([("L", "LightDirection"), ("LightColor", "LightColor"), ("Ambient", "AmbientColor"), ("ShadeTint", "ShadeTint"),
                                       ("Threshold", "ShadeThreshold"), ("Softness", "ShadeSoftness"), ("RimStrength", "RimStrength"), ("RimPower", "RimPower")]):
         link(mpc_param(mat, mpc, param, -900, 300 + 100 * i), toon, pin)
+    link(node(mat, unreal.MaterialExpressionWorldPosition, -900, 1200), toon, "P")
+    link(node(mat, unreal.MaterialExpressionScalarParameter, -900, 1300, parameter_name=placeholder_material.GROUP_PARAMETER, default_value=0.0), toon, "Group")
+    link(mpc_param(mat, mpc, "HighlightGroup", -900, 1400), toon, "HG")
+    link(mpc_param(mat, mpc, "HighlightColor", -900, 1500), toon, "HC")
+    for i in range(HIGHLIGHT_SEGMENTS):
+        link(mpc_param(mat, mpc, f"HighlightA{i}", -900, 1600 + 200 * i), toon, f"A{i}")
+        link(mpc_param(mat, mpc, f"HighlightB{i}", -900, 1700 + 200 * i), toon, f"B{i}")
     to(unreal.MaterialProperty.MP_EMISSIVE_COLOR, toon)
     if masked:
         to(unreal.MaterialProperty.MP_OPACITY_MASK, tex, "A")

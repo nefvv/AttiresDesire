@@ -57,6 +57,34 @@ struct ADGAME_API FLookVariant
 	}
 };
 
+/** What the toon materials tint as the hover highlight (spec §8.2a): up to ToonMaterials::HighlightSegments capsules in world space. */
+struct FCreatorHighlight
+{
+	/** xyz = start point, w = radius (cm). */
+	FVector4 A[ToonMaterials::HighlightSegments];
+	/** xyz = end point. */
+	FVector4 B[ToonMaterials::HighlightSegments];
+	int32 NumSegments = 0;
+	/** Only materials with this ColorGroup are tinted; -1 = all. */
+	int32 ColorGroup = -1;
+
+	bool operator==(const FCreatorHighlight& Other) const
+	{
+		if (NumSegments != Other.NumSegments || ColorGroup != Other.ColorGroup)
+		{
+			return false;
+		}
+		for (int32 I = 0; I < NumSegments; ++I)
+		{
+			if (!A[I].Equals(Other.A[I], 0.01f) || !B[I].Equals(Other.B[I], 0.01f))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+};
+
 /** Per mesh component state: its own materials (to restore "Lit") and the toon instances made for it. */
 USTRUCT()
 struct FLookTarget
@@ -99,6 +127,14 @@ public:
 	void RemoveActor(AActor* Owner);
 
 	void SetVariant(const FLookVariant& NewVariant);
+
+	/**
+	 * Hover highlight of a body region (FR-010): writes the capsules into MPC_Toon; the toon materials tint the
+	 * surface inside them. No pass, no extra draw, costs a few ALU per character pixel only while it is on.
+	 */
+	void SetHighlight(const FCreatorHighlight& Highlight);
+	void ClearHighlight();
+	bool IsHighlightActive() const { return bHighlightActive; }
 
 	/** After a variant switch put other materials on the registered components (characters re-write their region colors). */
 	FSimpleMulticastDelegate OnMaterialsChanged;
@@ -159,4 +195,6 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> HullMaterial;
 
 	bool bBenchRunning = false;
+	bool bHighlightActive = false;
+	FCreatorHighlight CurrentHighlight;
 };
