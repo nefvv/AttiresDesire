@@ -1,7 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CharacterApply.h"
 #include "CharacterAssembler.h"
+#include "CharacterData.h"
+#include "ItemCatalog.h"
 #include "GameFramework/Actor.h"
 #include "CreatorCharacter.generated.h"
 
@@ -78,7 +81,29 @@ public:
 	/** Broadcast after any body slider changed the body's shape. */
 	FOnCreatorBodyChanged OnBodyChanged;
 
-	/** Puts ItemId on Slot (NAME_None empties it) through the assembler; Done gets the measured latency. */
+	/**
+	 * Builds the character from Data (spec §5.1, §5.3): the catalog substitutes unknown / retired / misfit ids
+	 * (§4.1a), the result is diffed against ReadCharacterData(), and only what changed is done: body sliders
+	 * (morph weights / bone scales) and colors (material parameters) take effect in this call; item changes
+	 * go to the assembler (the only Mutable rebuilds). Done fires when all item swaps are visible (at once
+	 * without any). OnSwap, if bound, gets the result of the (last) requested swap.
+	 */
+	void ApplyCharacterData(const FCharacterData& Data, FOnCharacterApplied Done = FOnCharacterApplied(), FOnItemSwapped OnSwap = FOnItemSwapped());
+
+	/** The current character as CharacterData: live sliders and worn items, the stored colors and everything the 3D view doesn't show yet. ApplyCharacterData(ReadCharacterData()) changes nothing. */
+	FCharacterData ReadCharacterData() const;
+
+	/** Loads / saves a CharacterData JSON file (dev tool, `ad.Char.Load` / `ad.Char.Save`; spec §4.3 paths). Load applies; errors come back in OutError. */
+	bool LoadCharacterFile(const FString& Path, FString& OutError, FOnCharacterApplied Done = FOnCharacterApplied());
+	bool SaveCharacterFile(const FString& Path, FString& OutError) const;
+
+	/** The item catalog the apply path resolves against (built from the item list). */
+	const FItemCatalog& GetCatalog() const;
+
+	/** Writes the stored colors into the current materials (after any mesh or material change). Material parameters only; returns the number of materials written. */
+	int32 ReapplyColors();
+
+	/** Puts ItemId on Slot (NAME_None empties it) through ApplyCharacterData; Done gets the measured latency. */
 	void SetItem(EItemSlot Slot, FName ItemId, FOnItemSwapped Done = FOnItemSwapped());
 
 	/** Re-creates the assembler with another backend and puts the current items on again. */
@@ -150,6 +175,9 @@ protected:
 
 private:
 	void ApplyBodySliders();
+	bool SetBodySliderInternal(FName SliderId, float V, bool bBroadcast);
+	void SetStoredData(const FCharacterData& Data);
+	void OnLookMaterialsChanged();
 	/** Applies one slider to the body and, for morph sliders, to the item components. False if the body lacks it. */
 	bool ApplyBodySlider(const FBodySliderRow& Row, float V);
 	void CreateAssembler(const TMap<EItemSlot, FName>& InitialItems);
@@ -159,6 +187,13 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UCharacterAssembler> Assembler;
+
+	/** What the data says that isn't read back from the live character: colors, face, make-up, pose, accessories (resolved through the catalog). */
+	FCharacterData StoredData;
+
+	/** Built lazily from Items; invalidated by SetItemSetup. */
+	mutable FItemCatalog Catalog;
+	mutable bool bCatalogBuilt = false;
 
 	/** The body mesh set on the actor (the assembler may replace the component's mesh). */
 	UPROPERTY(Transient)

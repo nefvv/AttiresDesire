@@ -1,6 +1,8 @@
 #include "CreatorCharacter.h"
 
 #include "ADGameLog.h"
+#include "CharacterApply.h"
+#include "CharacterDataJson.h"
 #include "BodyAnimInstance.h"
 #include "BodySliders.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -15,6 +17,8 @@
 #include "HAL/IConsoleManager.h"
 #include "ItemDefinition.h"
 #include "LatencyStats.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Containers/Ticker.h"
 
 /** Progress of RunItemBench. */
@@ -84,7 +88,17 @@ void ACreatorCharacter::BeginPlay()
 	{
 		CreateAssembler({});
 		RefreshLook();
+		if (UCreatorLookSubsystem* Look = GetWorld()->GetSubsystem<UCreatorLookSubsystem>())
+		{
+			Look->OnMaterialsChanged.AddUObject(this, &ACreatorCharacter::OnLookMaterialsChanged);
+		}
+		ReapplyColors();
 	}
+}
+
+void ACreatorCharacter::OnLookMaterialsChanged()
+{
+	ReapplyColors();
 }
 
 void ACreatorCharacter::RefreshLook()
@@ -110,6 +124,7 @@ void ACreatorCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UCreatorLookSubsystem* Look = GetWorld() ? GetWorld()->GetSubsystem<UCreatorLookSubsystem>() : nullptr)
 	{
+		Look->OnMaterialsChanged.RemoveAll(this);
 		Look->RemoveActor(this);
 	}
 	if (Assembler)
@@ -147,6 +162,11 @@ bool ACreatorCharacter::ApplyBodySlider(const FBodySliderRow& Row, float V)
 
 bool ACreatorCharacter::SetBodySlider(FName SliderId, float V)
 {
+	return SetBodySliderInternal(SliderId, V, true);
+}
+
+bool ACreatorCharacter::SetBodySliderInternal(FName SliderId, float V, bool bBroadcast)
+{
 	const FBodySliderRow* Row = BodySliders ? BodySliders->FindRow<FBodySliderRow>(SliderId, TEXT("SetBodySlider"), /*bWarnIfRowMissing*/ false) : nullptr;
 	if (!Row)
 	{
@@ -158,7 +178,10 @@ bool ACreatorCharacter::SetBodySlider(FName SliderId, float V)
 		return false;
 	}
 	BodySliderValues.Add(SliderId, Clamped);
-	OnBodyChanged.Broadcast(this);
+	if (bBroadcast)
+	{
+		OnBodyChanged.Broadcast(this);
+	}
 	return true;
 }
 
@@ -232,6 +255,8 @@ void ACreatorCharacter::CreateAssembler(const TMap<EItemSlot, FName>& InitialIte
 	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::ApplyBodySliders);
 	// New meshes come with new materials and components (leader pose): re-apply the look variant.
 	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::RefreshLook);
+	// ... and new material instances: write the region colors again (after the look has wrapped them).
+	Assembler->OnMeshChanged.AddUObject(this, &ACreatorCharacter::OnLookMaterialsChanged);
 	TArray<UItemDefinition*> ItemList;
 	for (const TObjectPtr<UItemDefinition>& Item : Items)
 	{
@@ -247,6 +272,7 @@ void ACreatorCharacter::CreateAssembler(const TMap<EItemSlot, FName>& InitialIte
 void ACreatorCharacter::SetItemSetup(UObject* InCharacterObject, const TArray<UItemDefinition*>& InItems)
 {
 	CharacterObject = InCharacterObject;
+	bCatalogBuilt = false;
 	Items.Reset();
 	for (UItemDefinition* Item : InItems)
 	{
@@ -262,7 +288,253 @@ void ACreatorCharacter::SetItem(EItemSlot Slot, FName ItemId, FOnItemSwapped Don
 		Done.ExecuteIfBound(FItemSwapResult());
 		return;
 	}
-	Assembler->SetItem(Slot, ItemId, MoveTemp(Done));
+	// Same path as a loaded character: change the slot in the current data, resolve, diff, apply.
+	FCharacterData Next = ReadCharacterData();
+	if (!CharacterApply::SetItemId(Next, Slot, ItemId.IsNone() ? FString() : ItemId.ToString()))
+	{
+		UE_LOG(LogADGame, Warning, TEXT("SetItem: slot %s is not a single-item slot of CharacterData."), *ItemSlots::ParameterName(Slot));
+		FItemSwapResult Failed;
+		Failed.Slot = Slot;
+		Failed.ItemId = ItemId;
+		Failed.Outcome = TEXT("NotSupported");
+		Done.ExecuteIfBound(Failed);
+		return;
+	}
+	TSharedRef<bool> bSwapped = MakeShared<bool>(false);
+	ApplyCharacterData(Next,
+		FOnCharacterApplied::CreateWeakLambda(this, [Slot, ItemId, Done, bSwapped](const FCharacterApplyResult& Result)
+		{
+			if (!*bSwapped)
+			{
+				FItemSwapResult NoSwap; // nothing to rebuild: already worn, or the slot has no items to show
+				NoSwap.Slot = Slot;
+				NoSwap.ItemId = ItemId;
+				NoSwap.bSuccess = Result.ItemsNotRendered == 0;
+				NoSwap.Outcome = Result.ItemsNotRendered == 0 ? TEXT("NoChange") : TEXT("NotSupported");
+				Done.ExecuteIfBound(NoSwap);
+			}
+		}),
+		FOnItemSwapped::CreateWeakLambda(this, [Done, bSwapped](const FItemSwapResult& Result)
+		{
+			*bSwapped = true;
+			Done.ExecuteIfBound(Result);
+		}));
+}
+
+// --- CharacterData -----------------------------------------------------------------------------
+
+const FItemCatalog& ACreatorCharacter::GetCatalog() const
+{
+	if (!bCatalogBuilt)
+	{
+		Catalog = FItemCatalog();
+		Catalog.Version = FItemCatalog::ConfiguredVersion();
+		for (const TObjectPtr<UItemDefinition>& Item : Items)
+		{
+			if (Item)
+			{
+				Catalog.Add(FCatalogItem::FromDefinition(*Item));
+			}
+		}
+		bCatalogBuilt = true;
+	}
+	return Catalog;
+}
+
+int32 ACreatorCharacter::ReapplyColors()
+{
+	TArray<USkeletalMeshComponent*> Components;
+	if (Assembler)
+	{
+		Components = Assembler->GetMeshComponents();
+	}
+	else if (Body)
+	{
+		Components.Add(Body);
+	}
+	return CharacterColors::Apply(Components, CharacterColors::BuildTable(StoredData, &GetCatalog()));
+}
+
+FCharacterData ACreatorCharacter::ReadCharacterData() const
+{
+	const FItemCatalog& Cat = GetCatalog();
+	FCharacterData Out = StoredData;
+	if (Out.CatalogVersion.IsEmpty())
+	{
+		Out.CatalogVersion = Cat.Version;
+	}
+	for (const FName& Id : GetBodySliderIds())
+	{
+		Out.Body.Add(Id.ToString(), GetBodySlider(Id));
+	}
+	if (Assembler)
+	{
+		for (const TPair<EItemSlot, FString>& Entry : CharacterApply::ItemsOf(Out))
+		{
+			if (!Assembler->SupportsSlot(Entry.Key))
+			{
+				continue;
+			}
+			const FName Live = Assembler->GetItem(Entry.Key);
+			const FString LiveId = Live.IsNone() ? FString() : Live.ToString();
+			if (LiveId == Entry.Value)
+			{
+				continue;
+			}
+			// Worn item differs from the stored data (default items at start, swaps that were not requested through the data).
+			CharacterApply::SetItemId(Out, Entry.Key, LiveId);
+			if (TArray<FString>* Colors = CharacterApply::ItemColors(Out, Entry.Key))
+			{
+				const FCatalogItem* Item = Live.IsNone() ? nullptr : Cat.Find(Live);
+				*Colors = Item ? CharacterApply::DefaultColors(*Item) : TArray<FString>();
+			}
+		}
+	}
+	return Out;
+}
+
+void ACreatorCharacter::ApplyCharacterData(const FCharacterData& Data, FOnCharacterApplied Done, FOnItemSwapped OnSwap)
+{
+	const double Start = FPlatformTime::Seconds();
+	struct FApplyState
+	{
+		int32 Remaining = 0;
+		FCharacterApplyResult Result;
+		double Start = 0.0;
+		FOnCharacterApplied Done;
+	};
+	TSharedRef<FApplyState> State = MakeShared<FApplyState>();
+	State->Start = Start;
+	State->Done = MoveTemp(Done);
+	FCharacterApplyResult& Result = State->Result;
+
+	// 1. Unknown / retired / misfit ids degrade to the replacement or the slot fallback (spec §4.1a).
+	FCharacterData Next = Data;
+	GetCatalog().ApplyFallbacks(Next, &Result.FallbackNotes);
+	for (const FString& Note : Result.FallbackNotes)
+	{
+		UE_LOG(LogADGame, Display, TEXT("ApplyCharacterData: catalog fallback %s"), *Note);
+	}
+
+	// 2. What differs from the live character decides what happens (spec §5.3).
+	Result.Diff = CharacterApply::Diff(ReadCharacterData(), Next);
+
+	// 3. Sliders: morph weights and bone scales, this frame.
+	bool bBodyChanged = false;
+	for (const FString& Name : Result.Diff.Sliders)
+	{
+		const float* Value = Next.Body.Find(Name);
+		bBodyChanged |= SetBodySliderInternal(FName(*Name), Value ? *Value : 0.5f, false);
+	}
+	if (bBodyChanged)
+	{
+		OnBodyChanged.Broadcast(this);
+	}
+
+	// 4. Colors: material parameters, this frame. The stored data is set first: mesh changes re-apply from it.
+	StoredData = Next;
+	if (Result.Diff.bColors)
+	{
+		Result.MaterialsColored = ReapplyColors();
+	}
+	Result.ImmediateMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+
+	// 5. Items: the only change that rebuilds the character mesh.
+	TArray<TPair<EItemSlot, FName>> Swaps;
+	for (const TPair<EItemSlot, FString>& Change : Result.Diff.Items)
+	{
+		if (Assembler && Assembler->SupportsSlot(Change.Key))
+		{
+			Swaps.Emplace(Change.Key, Change.Value.IsEmpty() ? NAME_None : FName(*Change.Value));
+		}
+		else
+		{
+			++Result.ItemsNotRendered;
+		}
+	}
+	Result.ItemSwaps = Swaps.Num();
+	State->Remaining = Swaps.Num();
+	if (Swaps.IsEmpty())
+	{
+		Result.TotalMs = Result.ImmediateMs;
+		State->Done.ExecuteIfBound(Result);
+		return;
+	}
+	for (const TPair<EItemSlot, FName>& Swap : Swaps)
+	{
+		Assembler->SetItem(Swap.Key, Swap.Value, FOnItemSwapped::CreateWeakLambda(this, [State, OnSwap](const FItemSwapResult& Swapped)
+		{
+			if (!Swapped.bSuccess && !Swapped.bSuperseded)
+			{
+				State->Result.bSuccess = false;
+			}
+			OnSwap.ExecuteIfBound(Swapped);
+			if (--State->Remaining == 0)
+			{
+				State->Result.TotalMs = (FPlatformTime::Seconds() - State->Start) * 1000.0;
+				State->Done.ExecuteIfBound(State->Result);
+			}
+		}));
+	}
+}
+
+namespace
+{
+	/** Relative paths are drafts under Saved/Characters (spec §4.3); ".json" is added when the name has no extension. */
+	FString ResolveCharacterPath(const FString& Path)
+	{
+		FString Full = Path;
+		if (FPaths::GetExtension(Full).IsEmpty())
+		{
+			Full += TEXT(".json");
+		}
+		return FPaths::IsRelative(Full) ? FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Characters"), Full) : Full;
+	}
+}
+
+bool ACreatorCharacter::LoadCharacterFile(const FString& Path, FString& OutError, FOnCharacterApplied Done)
+{
+	const FString File = ResolveCharacterPath(Path);
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *File))
+	{
+		OutError = FString::Printf(TEXT("cannot read %s"), *File);
+		return false;
+	}
+	FCharacterData Data;
+	TArray<FCharacterDataError> Errors;
+	if (!FCharacterDataJson::Load(Text, Data, Errors))
+	{
+		OutError = Errors.IsEmpty() ? FString(TEXT("invalid character data")) : Errors[0].ToString();
+		return false;
+	}
+	// Catalog rules are not fatal when loading: unknown ids degrade to fallbacks in ApplyCharacterData (spec §4.1a).
+	TArray<FCharacterDataError> CatalogErrors;
+	GetCatalog().Validate(Data, CatalogErrors);
+	for (const FCharacterDataError& Error : CatalogErrors)
+	{
+		UE_LOG(LogADGame, Display, TEXT("LoadCharacterFile: %s"), *Error.ToString());
+	}
+	ApplyCharacterData(Data, MoveTemp(Done));
+	return true;
+}
+
+bool ACreatorCharacter::SaveCharacterFile(const FString& Path, FString& OutError) const
+{
+	const FString File = ResolveCharacterPath(Path);
+	const FCharacterData Data = ReadCharacterData();
+	TArray<FCharacterDataError> Errors;
+	if (!FCharacterDataJson::Validate(Data, Errors))
+	{
+		OutError = Errors[0].ToString();
+		return false;
+	}
+	if (!FFileHelper::SaveStringToFile(FCharacterDataJson::ToJsonString(Data, /*bPretty*/ true), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		OutError = FString::Printf(TEXT("cannot write %s"), *File);
+		return false;
+	}
+	return true;
 }
 
 void ACreatorCharacter::SetAssemblyBackend(ECharacterAssemblyBackend NewBackend)
@@ -496,6 +768,63 @@ namespace
 			Character->RunItemBench(Args.Num() > 0 ? FMath::Max(2, FCString::Atoi(*Args[0])) : 20);
 		}
 	}
+
+	void CharLoadCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		ACreatorCharacter* Character = FindCharacter(World, TEXT("ad.Char.Load"));
+		if (!Character)
+		{
+			return;
+		}
+		if (Args.Num() != 1)
+		{
+			UE_LOG(LogADGame, Display, TEXT("Usage: ad.Char.Load <file>  (relative: Saved/Characters/<file>.json)"));
+			return;
+		}
+		FString Error;
+		const bool bOk = Character->LoadCharacterFile(Args[0], Error, FOnCharacterApplied::CreateLambda([](const FCharacterApplyResult& Result)
+		{
+			UE_LOG(LogADGame, Display, TEXT("ad.Char.Load applied: %d slider(s), colors %s, %d item swap(s), %d not rendered, %d fallback(s); sliders+colors %.3f ms, total %.1f ms"),
+				Result.Diff.Sliders.Num(), Result.Diff.bColors ? TEXT("changed") : TEXT("same"), Result.ItemSwaps, Result.ItemsNotRendered, Result.FallbackNotes.Num(), Result.ImmediateMs, Result.TotalMs);
+		}));
+		if (!bOk)
+		{
+			UE_LOG(LogADGame, Warning, TEXT("ad.Char.Load: %s"), *Error);
+		}
+	}
+
+	void CharSaveCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		ACreatorCharacter* Character = FindCharacter(World, TEXT("ad.Char.Save"));
+		if (!Character)
+		{
+			return;
+		}
+		if (Args.Num() != 1)
+		{
+			UE_LOG(LogADGame, Display, TEXT("Usage: ad.Char.Save <file>  (relative: Saved/Characters/<file>.json)"));
+			return;
+		}
+		FString Error;
+		if (Character->SaveCharacterFile(Args[0], Error))
+		{
+			UE_LOG(LogADGame, Display, TEXT("ad.Char.Save: saved %s"), *Args[0]);
+		}
+		else
+		{
+			UE_LOG(LogADGame, Warning, TEXT("ad.Char.Save: %s"), *Error);
+		}
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs GCharLoadCommand(
+		TEXT("ad.Char.Load"),
+		TEXT("Loads a CharacterData JSON file and applies it to the creator character (dev tool): 'ad.Char.Load <file>' (relative names live in Saved/Characters)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CharLoadCommand));
+
+	FAutoConsoleCommandWithWorldAndArgs GCharSaveCommand(
+		TEXT("ad.Char.Save"),
+		TEXT("Saves the creator character as a CharacterData JSON file (dev tool): 'ad.Char.Save <file>' (relative names live in Saved/Characters)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&CharSaveCommand));
 
 	void ShotCommand(const TArray<FString>& Args, UWorld* World)
 	{

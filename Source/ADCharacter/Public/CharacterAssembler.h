@@ -109,6 +109,12 @@ public:
 	/** True while a swap or the initial build runs. */
 	bool IsBusy() const { return PendingSwaps > 0; }
 
+	/** True if items of Slot can be put on: the item list has items for the slot (the Mutable CO is generated from the same definitions). */
+	bool SupportsSlot(EItemSlot Slot) const;
+
+	/** Number of mesh builds requested so far (Mutable updates, leader-pose component changes). Color and slider changes never raise it (spec §5.3). */
+	int32 GetUpdateCount() const { return UpdateCount; }
+
 	/** After any new mesh was set on a component (re-apply morph weights here). */
 	FOnCharacterMeshChanged OnMeshChanged;
 
@@ -160,4 +166,5 @@ private:
 	TArray<TSharedPtr<FStreamableHandle>> LoadHandles;
 
 	int32 PendingSwaps = 0;
+	int32 UpdateCount = 0;
 };

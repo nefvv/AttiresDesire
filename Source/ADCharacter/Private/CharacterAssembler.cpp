@@ -90,6 +90,18 @@ FName UCharacterAssembler::GetItem(EItemSlot Slot) const
 	return Item ? *Item : NAME_None;
 }
 
+bool UCharacterAssembler::SupportsSlot(EItemSlot Slot) const
+{
+	for (const UItemDefinition* Item : Items)
+	{
+		if (Item->Slot == Slot)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 const UItemDefinition* UCharacterAssembler::FindItem(FName ItemId) const
 {
 	for (const UItemDefinition* Item : Items)
@@ -239,6 +251,7 @@ void UCharacterAssembler::StartMutable()
 			UE_LOG(LogADCharacter, Error, TEXT("CharacterAssembler: %s is not compiled (run Scripts/Editor/build_character_object.py)."), *CharacterObject->GetName());
 		}
 	});
+	++UpdateCount;
 	Instance->UpdateSkeletalMeshAsyncResult(Callback, /*bIgnoreCloseDist*/ true, /*bForceHighPriority*/ true);
 
 	TArray<TTuple<EItemSlot, FName, FOnItemSwapped>> Deferred = MoveTemp(DeferredSwaps);
@@ -310,6 +323,7 @@ void UCharacterAssembler::SetItemMutable(EItemSlot Slot, FName ItemId, FOnItemSw
 		}
 		Finish(Done, Slot, ItemId, bSuccess, bSuperseded, Start, StartFrame, Outcome);
 	});
+	++UpdateCount;
 	Instance->UpdateSkeletalMeshAsyncResult(Callback, /*bIgnoreCloseDist*/ true, /*bForceHighPriority*/ true);
 }
 
@@ -404,6 +418,7 @@ void UCharacterAssembler::ApplyLeaderPoseItem(EItemSlot Slot, FName ItemId, int3
 		Component->SetSkeletalMesh(Mesh);
 	}
 	CurrentItems.Add(Slot, ItemId);
+	++UpdateCount;
 	OnMeshChanged.Broadcast();
 	Finish(Done, Slot, ItemId, true, false, Start, StartFrame);
 }
