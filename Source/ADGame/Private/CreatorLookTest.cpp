@@ -14,13 +14,13 @@
 
 namespace
 {
-	const FName LookTestTag(TEXT("ADLookTest"));
+	const FName LookTestActorTag(TEXT("ADLookTest"));
 
 	void RemoveLookTest(UWorld* World)
 	{
 		for (TActorIterator<AActor> It(World); It; ++It)
 		{
-			if (It->ActorHasTag(LookTestTag))
+			if (It->ActorHasTag(LookTestActorTag))
 			{
 				if (UCreatorLookSubsystem* Look = World->GetSubsystem<UCreatorLookSubsystem>())
 				{
@@ -43,7 +43,7 @@ namespace
 		FActorSpawnParameters Params;
 		Params.ObjectFlags = RF_Transient;
 		ASkeletalMeshActor* Actor = World->SpawnActor<ASkeletalMeshActor>(Origin + Settings->Offset, FRotator(0.f, Settings->Yaw, 0.f), Params);
-		Actor->Tags.Add(LookTestTag);
+		Actor->Tags.Add(LookTestActorTag);
 		USkeletalMeshComponent* Component = Actor->GetSkeletalMeshComponent();
 		Component->SetSkeletalMeshAsset(Mesh);
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);

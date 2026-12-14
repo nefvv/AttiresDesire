@@ -310,6 +310,10 @@ namespace CharacterApply
 		}
 		auto SameLayer = [&](const FCharacterMakeupLayer& L, const FCharacterMakeupLayer& R)
 		{
+			if (!L.IsSet() && !R.IsSet())
+			{
+				return true; // an off layer is JSON null: its color and opacity don't exist
+			}
 			return L.Style == R.Style && SameColor(L.Color, R.Color) && SameValue(L.Opacity, R.Opacity);
 		};
 		const bool bMakeup = !SameLayer(From.Makeup.Lipstick, To.Makeup.Lipstick) || !SameLayer(From.Makeup.Blush, To.Makeup.Blush)

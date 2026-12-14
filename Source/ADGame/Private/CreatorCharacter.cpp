@@ -365,7 +365,12 @@ FCharacterData ACreatorCharacter::ReadCharacterData() const
 	}
 	for (const FName& Id : GetBodySliderIds())
 	{
-		Out.Body.Add(Id.ToString(), GetBodySlider(Id));
+		// Neutral sliders the data doesn't mention stay out (missing = 0.5, and the 32 slider limit is the data's).
+		const float Value = GetBodySlider(Id);
+		if (Out.Body.Contains(Id.ToString()) || !FMath::IsNearlyEqual(Value, 0.5f, 1e-4f))
+		{
+			Out.Body.Add(Id.ToString(), Value);
+		}
 	}
 	if (Assembler)
 	{
@@ -522,7 +527,18 @@ bool ACreatorCharacter::LoadCharacterFile(const FString& Path, FString& OutError
 bool ACreatorCharacter::SaveCharacterFile(const FString& Path, FString& OutError) const
 {
 	const FString File = ResolveCharacterPath(Path);
-	const FCharacterData Data = ReadCharacterData();
+	FCharacterData Data = ReadCharacterData();
+	// CharacterData always names eyes, brows, mouth and pose (spec §4.1). Until the catalog has items for them (later M1 tasks)
+	// the file gets placeholder ids so it is valid; they are unknown to the catalog and load as the (empty) slot fallback.
+	struct FPlaceholder { EItemSlot Slot; const TCHAR* Id; };
+	for (const FPlaceholder& Placeholder : { FPlaceholder{ EItemSlot::Eyes, TEXT("eyes_01") }, FPlaceholder{ EItemSlot::Brows, TEXT("brows_01") },
+		FPlaceholder{ EItemSlot::Mouth, TEXT("mouth_01") }, FPlaceholder{ EItemSlot::Pose, TEXT("idle_01") } })
+	{
+		if (CharacterApply::GetItemId(Data, Placeholder.Slot).IsEmpty())
+		{
+			CharacterApply::SetItemId(Data, Placeholder.Slot, Placeholder.Id);
+		}
+	}
 	TArray<FCharacterDataError> Errors;
 	if (!FCharacterDataJson::Validate(Data, Errors))
 	{

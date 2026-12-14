@@ -111,6 +111,9 @@ public:
 
 	ECharacterAssemblyBackend GetAssemblyBackend() const { return AssemblyBackend; }
 
+	/** Toon look assets (set before BeginPlay; the stage map sets them on the placed actor). */
+	void SetLookSettings(UToonLookSettings* Settings) { LookSettings = Settings; }
+
 	/** Null outside play. */
 	UCharacterAssembler* GetAssembler() const { return Assembler; }
 
