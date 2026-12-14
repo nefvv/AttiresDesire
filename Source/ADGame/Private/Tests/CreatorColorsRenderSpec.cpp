@@ -16,6 +16,7 @@
 #include "ItemDefinition.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "ShaderCompiler.h"
 #include "ToonLook.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -201,6 +202,15 @@ void FCreatorColorsRenderSpec::Settle(int32 Frames, TFunction<void()> Then)
 		{
 			return true;
 		}
+		// The first frames with new material permutations render without them until the shaders are compiled.
+		if (GShaderCompilingManager)
+		{
+			GShaderCompilingManager->FinishAllCompilation();
+		}
+		if (World)
+		{
+			World->Tick(LEVELTICK_All, 1.f / 60.f);
+		}
 		Then();
 		return false;
 	}));
@@ -253,8 +263,9 @@ void FCreatorColorsRenderSpec::Define()
 					Settle(6, [this, Done]()
 					{
 						using namespace ColorsRenderTest;
-						FHueCounts Front, Face;
-						if (!Shoot(TEXT("colors_A_front"), 0.f, 0.52f, 1.2f, Front) || !Shoot(TEXT("colors_A_face"), 0.f, 0.93f, 0.25f, Face))
+						FHueCounts Front, Face, Eyes;
+						if (!Shoot(TEXT("colors_A_front"), 0.f, 0.52f, 1.2f, Front) || !Shoot(TEXT("colors_A_face"), 0.f, 0.93f, 0.25f, Face)
+							|| !Shoot(TEXT("colors_A_eyes"), 0.f, 0.935f, 0.08f, Eyes))
 						{
 							Done.Execute();
 							return;
@@ -264,12 +275,12 @@ void FCreatorColorsRenderSpec::Define()
 						TestTrue(FString::Printf(TEXT("hair highlight renders yellow (%d px)"), Face.Of(EHue::Yellow)), Face.Of(EHue::Yellow) + Front.Of(EHue::Yellow) > 40);
 						TestTrue(FString::Printf(TEXT("top main renders blue (%d px)"), Front.Of(EHue::Blue)), Front.Of(EHue::Blue) > 1000);
 						TestTrue(FString::Printf(TEXT("top trim renders magenta (%d px)"), Front.Of(EHue::Magenta)), Front.Of(EHue::Magenta) > 100);
-						TestTrue(FString::Printf(TEXT("left iris renders cyan (%d px)"), Face.Of(EHue::Cyan)), Face.Of(EHue::Cyan) > 10);
-						TestTrue(FString::Printf(TEXT("right iris renders orange (%d px)"), Face.Of(EHue::Orange)), Face.Of(EHue::Orange) > 10);
-						if (Face.Of(EHue::Cyan) > 0 && Face.Of(EHue::Orange) > 0)
+						TestTrue(FString::Printf(TEXT("left iris renders cyan (%d px)"), Eyes.Of(EHue::Cyan)), Eyes.Of(EHue::Cyan) > 30);
+						TestTrue(FString::Printf(TEXT("right iris renders orange (%d px)"), Eyes.Of(EHue::Orange)), Eyes.Of(EHue::Orange) > 30);
+						if (Eyes.Of(EHue::Cyan) > 0 && Eyes.Of(EHue::Orange) > 0)
 						{
 							// Viewed from the front the character's left (iris left) is on the right of the image.
-							TestTrue(TEXT("the left iris is on the character's left side"), Face.MeanX(EHue::Cyan) > Face.MeanX(EHue::Orange) + 5.0);
+							TestTrue(TEXT("the left iris is on the character's left side"), Eyes.MeanX(EHue::Cyan) > Eyes.MeanX(EHue::Orange) + 5.0);
 						}
 
 						// Recolor the skin only: material parameters, no rebuild.

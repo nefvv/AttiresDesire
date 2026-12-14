@@ -48,8 +48,8 @@ def ensure_tagged(asset):
 
 
 def main():
-    placeholder_material.ensure_master(False)
-    placeholder_material.ensure_master(True)
+    placeholder_material.ensure_master(False, rebuild=True)   # the graph is redrawn from this script every run (like create_toon_materials.py)
+    placeholder_material.ensure_master(True, rebuild=True)
     default_mask = placeholder_material.ensure_default_mask()
     ensure_tagged(default_mask)
 

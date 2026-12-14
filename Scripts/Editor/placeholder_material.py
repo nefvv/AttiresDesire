@@ -13,7 +13,7 @@ ColorGroup (scalar, which part of CharacterData colors the material), RegionMask
 0/1/2, default T_RegionMask_Default = all red) and Region0Color..Region2Color (vector, alpha 1 = set; the
 runtime writes them). tint = Color, then per region lerp(tint, RegionNColor, mask.channel * alpha).
 
-As a module (import scripts): ensure_master(masked=False), ensure_instance(dest, name, linear_color,
+As a module (import scripts): ensure_master(masked=False, rebuild=False; rebuild redraws the graph), ensure_instance(dest, name, linear_color,
 texture=None, masked=False).
 As a script (idempotent): creates/updates both masters and reparents every material instance under
 /Game/AttiresDesire whose parent is BasicShapeMaterial:
@@ -100,7 +100,7 @@ def ensure_default_mask():
 
 def add_region_tint(mat, color, x, y):
     """Adds the region nodes next to the Color parameter node and returns the node that outputs the tint (rgb).
-    tint = Color; tint = lerp(tint, RegionNColor.rgb, RegionMask.<channel N> * RegionNColor.a). The material's
+    tint = Color; tint = lerp(tint, RegionNColor.rgb, RegionMask.<channel N> * RegionNColor alpha). The material's
     BaseColorTexture multiplies it afterwards. ColorGroup is routed through the node so the parameter stays in the graph."""
     mel = unreal.MaterialEditingLibrary
     mask = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, x, y + 200)
@@ -110,14 +110,15 @@ def add_region_tint(mat, color, x, y):
     group = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, x, y + 400)
     group.set_editor_property("parameter_name", GROUP_PARAMETER)
     group.set_editor_property("default_value", 0.0)
+    # A vector parameter's default output is rgb; alpha (1 = region set) is its own output.
     code = ("float3 t = Color.rgb;\n"
-            "t = lerp(t, R0.rgb, saturate(Mask.r) * R0.a);\n"
-            "t = lerp(t, R1.rgb, saturate(Mask.g) * R1.a);\n"
-            "t = lerp(t, R2.rgb, saturate(Mask.b) * R2.a);\n"
+            "t = lerp(t, R0.rgb, saturate(Mask.r) * A0);\n"
+            "t = lerp(t, R1.rgb, saturate(Mask.g) * A1);\n"
+            "t = lerp(t, R2.rgb, saturate(Mask.b) * A2);\n"
             "return t + Group * 0.0;")
     tint = mel.create_material_expression(mat, unreal.MaterialExpressionCustom, x + 300, y)
     ins = []
-    for name in ("Color", "Mask", "R0", "R1", "R2", "Group"):
+    for name in ("Color", "Mask", "R0", "A0", "R1", "A1", "R2", "A2", "Group"):
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", name)
         ins.append(ci)
@@ -132,6 +133,7 @@ def add_region_tint(mat, color, x, y):
         region.set_editor_property("parameter_name", name)
         region.set_editor_property("default_value", unreal.LinearColor(1.0, 1.0, 1.0, 0.0))
         mel.connect_material_expressions(region, "", tint, f"R{i}")
+        mel.connect_material_expressions(region, "A", tint, f"A{i}")
     mel.connect_material_expressions(group, "", tint, "Group")
     return tint
 
@@ -157,7 +159,7 @@ def _build_graph(mat, masked):
         mel.connect_material_property(tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
 
 
-def ensure_master(masked=False):
+def ensure_master(masked=False, rebuild=False):
     mel = unreal.MaterialEditingLibrary
     name = MASKED_NAME if masked else MASTER_NAME
     path = f"{MASTER_DIR}/{name}"
@@ -167,7 +169,7 @@ def ensure_master(masked=False):
     else:
         mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, MASTER_DIR, unreal.Material, unreal.MaterialFactoryNew())
         changed = True
-    if not {TEXTURE_PARAMETER, MASK_PARAMETER} <= {str(n) for n in mel.get_texture_parameter_names(mat)}:
+    if rebuild or not {TEXTURE_PARAMETER, MASK_PARAMETER} <= {str(n) for n in mel.get_texture_parameter_names(mat)}:
         _build_graph(mat, masked)
         changed = True
     for usage, prop in zip(USAGE_FLAGS, USAGE_PROPERTIES):
