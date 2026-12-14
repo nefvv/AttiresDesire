@@ -13,7 +13,7 @@ Creates under /Game/AttiresDesire/Characters/Base/BodyA/:
     SK_BodyA, SK_BodyA_Skeleton, SK_BodyA_PhysicsAsset   (Interchange; Nanite off, no animations)
                                                            LOD0 + LOD1 (50 % triangles, morph targets kept; spec §7.3)
     Materials/MI_BodyA_Skin|Underwear|Eyes                 instances of M_Placeholder (Scripts/Editor/placeholder_material.py), until the toon materials (D16)
-    DT_BodySliders                                         weight / chest -> <id>_min / <id>_max morphs;
+    DT_BodySliders                                         weight / chest / muscle / hips -> <id>_min / <id>_max morphs (+ half-way morph chest_max_half);
                                                            height -> bone scale of Root (head keeps its size, D31)
 License record (FR-133) as package metadata AD.License.* on SK_BodyA (checked by UAssetLicenseValidator).
 """
@@ -53,22 +53,37 @@ HEIGHT_SCALE_BONE = "Root"
 HEIGHT_KEEP_SIZE_BONES = ["head"]
 
 
+def morph_row(name, display, half_stages):
+    """MorphTargets row: <name>_min / <name>_max, plus the half-way morphs the build record lists (two-stage, spec §5.2)."""
+    row = {"Name": name, "DisplayName": f'NSLOCTEXT("BodySliders", "{name}", "{display}")', "Driver": "MorphTargets",
+           "MinMorph": f"{name}_min", "MaxMorph": f"{name}_max", "DefaultValue": 0.5}
+    for end, key in (("min", "MinHalfMorph"), ("max", "MaxHalfMorph")):
+        stage = half_stages.get(f"{name}_{end}")
+        if stage:
+            row[key] = stage["morph"]
+    return row
+
+
 def slider_rows():
+    """DT_BodySliders rows from the build record of build_base_body.py: the morph sliders it baked (display names
+    below), height as a bone-scale slider (D31). The data table is the only place that says which slider drives what."""
     with open(BUILD_RECORD, encoding="utf-8") as f:
-        height = json.load(f)["bone_scale_sliders"]["height"]
-    return [
-        {"Name": "weight", "DisplayName": 'NSLOCTEXT("BodySliders", "weight", "Weight")', "Driver": "MorphTargets",
-         "MinMorph": "weight_min", "MaxMorph": "weight_max", "DefaultValue": 0.5},
-        {"Name": "chest", "DisplayName": 'NSLOCTEXT("BodySliders", "chest", "Chest")', "Driver": "MorphTargets",
-         "MinMorph": "chest_min", "MaxMorph": "chest_max", "DefaultValue": 0.5},
-        {"Name": "height", "DisplayName": 'NSLOCTEXT("BodySliders", "height", "Height")', "Driver": "BoneScale",
-         "ScaleBone": HEIGHT_SCALE_BONE, "KeepSizeBones": HEIGHT_KEEP_SIZE_BONES,
-         "MinScale": height["scale_at_min"], "MaxScale": height["scale_at_max"], "DefaultValue": 0.5},
-    ]
+        record = json.load(f)
+    height = record["bone_scale_sliders"]["height"]
+    half = record.get("half_stages", {})
+    rows = [morph_row(n, d, half) for n, d in (("weight", "Weight"), ("chest", "Chest"))]
+    rows.append({"Name": "height", "DisplayName": 'NSLOCTEXT("BodySliders", "height", "Height")', "Driver": "BoneScale",
+                 "ScaleBone": HEIGHT_SCALE_BONE, "KeepSizeBones": HEIGHT_KEEP_SIZE_BONES,
+                 "MinScale": height["scale_at_min"], "MaxScale": height["scale_at_max"], "DefaultValue": 0.5})
+    rows += [morph_row(n, d, half) for n, d in (("muscle", "Muscle"), ("hips", "Hips"))]
+    unknown = set(record["sliders"]) - {r["Name"] for r in rows}
+    if unknown:
+        raise RuntimeError(f"build record has sliders without a DT_BodySliders row definition: {sorted(unknown)}")
+    return rows
 
 
 SLIDERS = slider_rows()
-MORPHS = {r[k] for r in SLIDERS if r["Driver"] == "MorphTargets" for k in ("MinMorph", "MaxMorph")}
+MORPHS = {r[k] for r in SLIDERS if r["Driver"] == "MorphTargets" for k in ("MinMorph", "MaxMorph", "MinHalfMorph", "MaxHalfMorph") if k in r}
 
 LICENSE = {
     "AD.License.Source": "MakeHuman",
