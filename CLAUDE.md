@@ -46,6 +46,7 @@ Docs/                   requirements.md, spec.md, art-style-guide.md
 ./Scripts/validate.ps1       # Unreal data validation (asset validators: budgets, licenses, naming)
 ./Scripts/perf.ps1           # performance run on L_PerfTest, compares against spec §7 budgets (-LookBench, -Forward, -Llm, -Backend)
 ./Scripts/play.ps1           # standalone game on the stage (-Forward: forward shading for MSAA comparisons)
+./Scripts/export_catalog.ps1 # item catalog + credits export (ItemCatalog.json, Credits.json; default Build/Catalog)
 ./Scripts/package.ps1        # Shipping build + item catalog export (CI / tags only)
 ./Scripts/vscode.ps1         # regenerate the VS Code workspace (UBT -VSCode); run after adding source files/modules
 ./Scripts/run_editor_script.ps1 Scripts/Editor/<script>.py   # run an editor Python script headless (editor closed)
