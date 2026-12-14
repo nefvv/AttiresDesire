@@ -30,7 +30,8 @@ public:
 	virtual void SetIsEnabled(bool bInIsEnabled) override;
 
 protected:
-	virtual void NativeOnInitialized() override;
+	virtual bool Initialize() override;
+	void BuildTree();
 
 private:
 	void UpdateTextColor();
@@ -53,7 +54,8 @@ public:
 	UVerticalBox* GetContentBox() const { return Content; }
 
 protected:
-	virtual void NativeOnInitialized() override;
+	virtual bool Initialize() override;
+	void BuildTree();
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override { return FReply::Handled(); }
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override { return FReply::Handled(); }
 	virtual FReply NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override { return FReply::Handled(); }
@@ -91,7 +93,8 @@ public:
 	void HandleResetClicked();
 
 protected:
-	virtual void NativeOnInitialized() override;
+	virtual bool Initialize() override;
+	void BuildTree();
 
 private:
 	UFUNCTION()
@@ -133,7 +136,8 @@ public:
 	UADButton* FindTab(FName CategoryId) const;
 
 protected:
-	virtual void NativeOnInitialized() override;
+	virtual bool Initialize() override;
+	void BuildTree();
 
 private:
 	void Rebuild();

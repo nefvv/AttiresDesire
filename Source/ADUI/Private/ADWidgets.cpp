@@ -43,9 +43,19 @@ UADButton::UADButton(const FObjectInitializer& ObjectInitializer)
 	Style = UADButtonStyle::StaticClass();
 }
 
-void UADButton::NativeOnInitialized()
+bool UADButton::Initialize()
 {
-	Super::NativeOnInitialized();
+	const bool bResult = Super::Initialize();
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	BuildTree();
+	return bResult;
+}
+
+void UADButton::BuildTree()
+{
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		Label = MakeText(*WidgetTree, FText::GetEmpty());
@@ -88,9 +98,19 @@ void UADButton::UpdateTextColor()
 
 // --- UADPanelFrame ---
 
-void UADPanelFrame::NativeOnInitialized()
+bool UADPanelFrame::Initialize()
 {
-	Super::NativeOnInitialized();
+	const bool bResult = Super::Initialize();
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	BuildTree();
+	return bResult;
+}
+
+void UADPanelFrame::BuildTree()
+{
 	if (!WidgetTree || WidgetTree->RootWidget)
 	{
 		return;
@@ -105,9 +125,19 @@ void UADPanelFrame::NativeOnInitialized()
 
 // --- UADSlider ---
 
-void UADSlider::NativeOnInitialized()
+bool UADSlider::Initialize()
 {
-	Super::NativeOnInitialized();
+	const bool bResult = Super::Initialize();
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	BuildTree();
+	return bResult;
+}
+
+void UADSlider::BuildTree()
+{
 	if (!WidgetTree || WidgetTree->RootWidget)
 	{
 		return;
@@ -145,7 +175,7 @@ void UADSlider::NativeOnInitialized()
 	ValueSlot->SetPadding(FMargin(8.f, 0.f, 8.f, 0.f));
 	ValueSlot->SetVerticalAlignment(VAlign_Center);
 
-	ResetButton = WidgetTree->ConstructWidget<UADButton>();
+	ResetButton = CreateWidget<UADButton>(this);
 	ResetButton->SetLabel(LOCTEXT("Reset", "Reset"));
 	ResetButton->OnClicked().AddUObject(this, &UADSlider::HandleResetClicked);
 	Row->AddChildToHorizontalBox(ResetButton)->SetVerticalAlignment(VAlign_Center);
@@ -249,9 +279,19 @@ void UADSlider::OnSliderCaptureEnd() { HandleCaptureEnd(); }
 
 // --- UADCategoryTabs ---
 
-void UADCategoryTabs::NativeOnInitialized()
+bool UADCategoryTabs::Initialize()
 {
-	Super::NativeOnInitialized();
+	const bool bResult = Super::Initialize();
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	BuildTree();
+	return bResult;
+}
+
+void UADCategoryTabs::BuildTree()
+{
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
 		Wrap = WidgetTree->ConstructWidget<UWrapBox>();
@@ -295,7 +335,7 @@ void UADCategoryTabs::Rebuild()
 	}
 	for (const FCreatorCategory& Category : ViewModel->GetCategories())
 	{
-		UADButton* Tab = WidgetTree->ConstructWidget<UADButton>();
+		UADButton* Tab = CreateWidget<UADButton>(this);
 		Tab->SetLabel(Category.Label);
 		Tab->SetIsSelectable(true);
 		Tab->SetIsInteractableWhenSelected(true);
@@ -322,7 +362,14 @@ void UADCategoryTabs::RefreshSelection(FName Category, FName)
 	{
 		if (Tabs[I])
 		{
-			Tabs[I]->SetIsSelected(TabIds[I] == Category, /*bGiveClickFeedback*/ false);
+			if (TabIds[I] == Category)
+			{
+				Tabs[I]->SetIsSelected(true, /*bGiveClickFeedback*/ false);
+			}
+			else if (Tabs[I]->GetSelected())
+			{
+				Tabs[I]->ClearSelection();
+			}
 		}
 	}
 }

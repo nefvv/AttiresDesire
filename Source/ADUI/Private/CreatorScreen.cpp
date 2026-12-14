@@ -53,15 +53,20 @@ void UCreatorScreen::Close()
 	RemoveFromParent();
 }
 
-void UCreatorScreen::NativeOnInitialized()
+bool UCreatorScreen::Initialize()
 {
-	Super::NativeOnInitialized();
+	const bool bResult = Super::Initialize();
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
 	BuildLayout();
+	return bResult;
 }
 
 UADButton* UCreatorScreen::MakePresetButton(const FText& Label, ECreatorCameraPreset Preset)
 {
-	UADButton* Button = WidgetTree->ConstructWidget<UADButton>();
+	UADButton* Button = CreateWidget<UADButton>(this);
 	Button->SetLabel(Label);
 	Button->SetOverViewport(true);
 	Button->OnClicked().AddUObject(this, &UCreatorScreen::ApplyCameraPreset, Preset);
@@ -102,7 +107,7 @@ void UCreatorScreen::BuildLayout()
 	UndoSlot->SetPadding(FMargin(0.f, 20.f, 20.f, 0.f));
 
 	// Right ~35 %: tabs and the open panel.
-	SidePanel = WidgetTree->ConstructWidget<UADPanelFrame>();
+	SidePanel = CreateWidget<UADPanelFrame>(this);
 	UHorizontalBoxSlot* PanelSlot = Root->AddChildToHorizontalBox(SidePanel);
 	PanelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	PanelSlot->SetPadding(FMargin(0.f, 14.f, 14.f, 14.f));
@@ -122,14 +127,16 @@ void UCreatorScreen::Setup(UCreatorViewModel* InViewModel)
 	ViewModel = InViewModel;
 	if (!ViewModel || !SidePanel)
 	{
+		UE_LOG(LogADUI, Error, TEXT("CreatorScreen::Setup: no view model (%d) or side panel (%d); tree built: %d"), ViewModel != nullptr, SidePanel != nullptr, WidgetTree && WidgetTree->RootWidget);
 		return;
 	}
 	UVerticalBox* Content = SidePanel->GetContentBox();
 	if (!Content || Tabs)
 	{
+		UE_LOG(LogADUI, Error, TEXT("CreatorScreen::Setup: the side panel has no content box (%d)"), Content != nullptr);
 		return;
 	}
-	Tabs = WidgetTree->ConstructWidget<UADCategoryTabs>();
+	Tabs = CreateWidget<UADCategoryTabs>(this);
 	Tabs->Setup(ViewModel);
 	Content->AddChildToVerticalBox(Tabs)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 
@@ -159,7 +166,7 @@ void UCreatorScreen::RebuildBodySliders()
 	BodySliders.Reset();
 	for (const FName& Id : ViewModel->GetBodySliderIds())
 	{
-		UADSlider* Row = WidgetTree->ConstructWidget<UADSlider>();
+		UADSlider* Row = CreateWidget<UADSlider>(this);
 		Row->Setup(ViewModel, Id);
 		BodyPanel->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 		BodySliders.Add(Row);

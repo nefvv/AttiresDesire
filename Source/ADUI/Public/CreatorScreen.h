@@ -58,7 +58,7 @@ public:
 	void RefreshPanel();
 
 protected:
-	virtual void NativeOnInitialized() override;
+	virtual bool Initialize() override;
 	virtual void NativeOnActivated() override;
 	virtual void NativeOnDeactivated() override;
 

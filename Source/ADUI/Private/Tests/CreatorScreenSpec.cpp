@@ -1,6 +1,7 @@
 #include "CreatorUiTestWorld.h"
 
 #include "ADWidgets.h"
+#include "BodySliders.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/SizeBox.h"
 #include "Components/Slider.h"
@@ -175,9 +176,9 @@ void FCreatorScreenSpec::Define()
 			{
 				TSharedRef<SWidget> Panel = Screen->GetSidePanel()->TakeWidget();
 				const FGeometry Geometry;
-				const FPointerEvent Down(0, FVector2D(10, 10), FVector2D(10, 10), TSet<FKey>({ EKeys::LeftMouseButton }), EKeys::LeftMouseButton, 0.f, FModifierKeysState());
-				const FPointerEvent Move(0, FVector2D(12, 12), FVector2D(10, 10), TSet<FKey>(), FModifierKeysState());
-				const FPointerEvent Wheel(0, FVector2D(12, 12), FVector2D(12, 12), TSet<FKey>(), EKeys::Invalid, 1.f, FModifierKeysState());
+				const FPointerEvent Down(0, FVector2f(10.f, 10.f), FVector2f(10.f, 10.f), TSet<FKey>({ EKeys::LeftMouseButton }), EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+				const FPointerEvent Move(0, FVector2f(12.f, 12.f), FVector2f(10.f, 10.f), TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
+				const FPointerEvent Wheel(0, FVector2f(12.f, 12.f), FVector2f(12.f, 12.f), TSet<FKey>(), EKeys::Invalid, 1.f, FModifierKeysState());
 				TestTrue(TEXT("button down handled"), Panel->OnMouseButtonDown(Geometry, Down).IsEventHandled());
 				TestTrue(TEXT("button up handled"), Panel->OnMouseButtonUp(Geometry, Down).IsEventHandled());
 				TestTrue(TEXT("move handled"), Panel->OnMouseMove(Geometry, Move).IsEventHandled());
