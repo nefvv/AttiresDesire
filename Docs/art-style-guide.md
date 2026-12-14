@@ -49,6 +49,8 @@ the camera orbits; check every new outline or ramp setting with a slow orbit.
 - **Tinting:** textures are neutral (grayscale or light, desaturated) with an **RGB region mask**; the
   material multiplies each region with a player color (spec §6.1). An item has 1–3 color regions
   (`UItemDefinition::ColorRegions`, FR-026): mask R = region 0, G = region 1, B = region 2; A unused.
+  Black (0, 0, 0) means "no region": the material's own `Color` shows there. Hair: region 0 = hair color, region 1 =
+  highlight; eyes: region 0 = left iris, region 1 = right iris. How the parameters work: spec §6.1 Tinting.
 - No baked lighting, no ambient occlusion baked into the base color (the toon ramp does the shading);
   a light crease AO in a separate channel is fine once materials use it.
 - **Texel density:** 512 px per meter for clothing and body (2K for a full outfit item on High, 1K on
