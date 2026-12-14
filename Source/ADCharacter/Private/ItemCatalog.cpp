@@ -1,4 +1,4 @@
-#include "ItemCatalog.h"
+﻿#include "ItemCatalog.h"
 
 #include "ADCharacterLog.h"
 #include "Engine/AssetManager.h"
@@ -139,7 +139,7 @@ namespace
 		}
 	}
 
-	FCharacterDataError MakeError(const TCHAR* Code, const FString& Path, const FString& Message)
+	FCharacterDataError CatalogError(const TCHAR* Code, const FString& Path, const FString& Message)
 	{
 		return { FName(Code), Path, Message };
 	}
@@ -150,17 +150,17 @@ namespace
 		const FCatalogItem* Item = Catalog.Find(FName(*Id));
 		if (!Item)
 		{
-			Errors.Add(MakeError(TEXT("unknown_item"), Path, FString::Printf(TEXT("Item '%s' is not in the catalog."), *Id)));
+			Errors.Add(CatalogError(TEXT("unknown_item"), Path, FString::Printf(TEXT("Item '%s' is not in the catalog."), *Id)));
 			return nullptr;
 		}
 		if (Item->Slot != Slot)
 		{
-			Errors.Add(MakeError(TEXT("wrong_slot"), Path, FString::Printf(TEXT("Item '%s' belongs to slot %s, not %s."), *Id, *ItemSlots::ParameterName(Item->Slot), *ItemSlots::ParameterName(Slot))));
+			Errors.Add(CatalogError(TEXT("wrong_slot"), Path, FString::Printf(TEXT("Item '%s' belongs to slot %s, not %s."), *Id, *ItemSlots::ParameterName(Item->Slot), *ItemSlots::ParameterName(Slot))));
 			return nullptr;
 		}
 		if (!Item->FitsBase(Base))
 		{
-			Errors.Add(MakeError(TEXT("incompatible_base"), Path, FString::Printf(TEXT("Item '%s' does not fit base '%s'."), *Id, *Base.ToString())));
+			Errors.Add(CatalogError(TEXT("incompatible_base"), Path, FString::Printf(TEXT("Item '%s' does not fit base '%s'."), *Id, *Base.ToString())));
 		}
 		return Item;
 	}
@@ -183,7 +183,7 @@ bool FItemCatalog::Validate(const FCharacterData& Data, TArray<FCharacterDataErr
 		const FCatalogItem* Item = CheckRef(*this, Ref.Slot, Ref.Path, *Ref.Id, Base, OutErrors);
 		if (Item && Ref.Colors && Ref.Colors->Num() != Item->ColorRegions.Num())
 		{
-			OutErrors.Add(MakeError(TEXT("wrong_color_count"), Ref.Path + TEXT(".colors"),
+			OutErrors.Add(CatalogError(TEXT("wrong_color_count"), Ref.Path + TEXT(".colors"),
 				FString::Printf(TEXT("Item '%s' has %d color regions, got %d colors."), *Item->Id.ToString(), Item->ColorRegions.Num(), Ref.Colors->Num())));
 		}
 	}
@@ -204,12 +204,12 @@ bool FItemCatalog::Validate(const FCharacterData& Data, TArray<FCharacterDataErr
 		}
 		if (Copy.Accessories[i].Colors.Num() != Item->ColorRegions.Num())
 		{
-			OutErrors.Add(MakeError(TEXT("wrong_color_count"), Path + TEXT(".colors"),
+			OutErrors.Add(CatalogError(TEXT("wrong_color_count"), Path + TEXT(".colors"),
 				FString::Printf(TEXT("Item '%s' has %d color regions, got %d colors."), *Item->Id.ToString(), Item->ColorRegions.Num(), Copy.Accessories[i].Colors.Num())));
 		}
 		if (const int32* First = UsedSlots.Find(Item->AccessorySlot))
 		{
-			OutErrors.Add(MakeError(TEXT("too_many"), Path, FString::Printf(TEXT("Accessory slot '%s' is already used by accessories[%d]."), *ItemSlots::AccessorySlotName(Item->AccessorySlot), *First)));
+			OutErrors.Add(CatalogError(TEXT("too_many"), Path, FString::Printf(TEXT("Accessory slot '%s' is already used by accessories[%d]."), *ItemSlots::AccessorySlotName(Item->AccessorySlot), *First)));
 		}
 		else
 		{

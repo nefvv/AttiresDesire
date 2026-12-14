@@ -1,7 +1,7 @@
 #include "ItemCatalogExport.h"
 
 #include "Misc/Paths.h"
-#include "Policies/PrettyJsonPrintFormat.h"
+#include "Policies/PrettyJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
 namespace
@@ -50,7 +50,7 @@ namespace ItemCatalogExport
 	FString CatalogJson(const FItemCatalog& Catalog)
 	{
 		FString Out;
-		TSharedRef<FWriter> W = FWriter::Create(&Out);
+		TSharedRef<FWriter> W = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Out);
 		W->WriteObjectStart();
 		W->WriteValue(TEXT("format"), FormatVersion);
 		W->WriteValue(TEXT("catalogVersion"), Catalog.Version);
@@ -114,7 +114,7 @@ namespace ItemCatalogExport
 	FString CreditsJson(const FItemCatalog& Catalog)
 	{
 		FString Out;
-		TSharedRef<FWriter> W = FWriter::Create(&Out);
+		TSharedRef<FWriter> W = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Out);
 		W->WriteObjectStart();
 		W->WriteValue(TEXT("format"), FormatVersion);
 		W->WriteValue(TEXT("catalogVersion"), Catalog.Version);
